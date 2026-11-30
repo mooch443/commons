@@ -1084,6 +1084,39 @@ int64_t checked_integer(double value, const VarProps& props) {
 
 void Context::init() const {
     if(not _system_variables.has_value() || _system_variables_owner != this) {
+        if(not dyn::Modules::exists("draggable")) {
+            dyn::Modules::add(dyn::Modules::Module{
+                ._name = "draggable",
+                ._apply = [](size_t hash, const glz::generic& obj, const dyn::Context&, dyn::State& state, const Layout::Ptr& o) {
+                    if(obj.contains("initial_pos")) {
+                        auto initial_pos = dyn::get(state, obj.get_object(), Vec2(), "initial_pos", hash, "draggable_");
+                        if(initial_pos == Vec2()) {
+                            o->add_custom_data("initial_pos_set", nullptr);
+                        } else {
+                            o->set(Loc{initial_pos});
+                            o->remove_custom_data("initial_pos_set");
+                        }
+                    } else if(o->custom_data("initial_pos_set")) {
+                        o->remove_custom_data("initial_pos_set");
+                    }
+                    o->set_draggable();
+                },
+                ._update = [](dyn::HashedObject& obj, const dyn::Context& context, dyn::State& state, const Layout::Ptr& o) {
+                    if(o->custom_data("initial_pos_set") == nullptr) {
+                        auto it = obj.patterns.find("draggable_initial_pos");
+                        if(it != obj.patterns.end()) {
+                            auto str = it->second.realize(context, state);
+                            auto initial_pos = Meta::fromStr<Vec2>(str);
+                            if(initial_pos != Vec2()) {
+                                o->set(Loc{initial_pos});
+                                o->add_custom_data("initial_pos_set", (void*)0x1);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
         _system_variables = {
             VarFunc("repeat", [](const VarProps& props) -> std::string {
                 REQUIRE_EXACTLY(2, props);
