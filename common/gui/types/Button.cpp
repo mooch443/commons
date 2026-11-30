@@ -25,20 +25,20 @@ void Button::init() {
     });
 }
 
-void Button::mdown(Float2_t x, Float2_t y, bool left_button) {
+void Button::mdown(Float2_t x, Float2_t y, bool left_button, bool system) {
     if(_settings.disabled)
         return;
-    Entangled::mdown(x, y, left_button);
+    Entangled::mdown(x, y, left_button, system);
     if(_settings.disabled)
         set_pointer_interaction(false);
 }
 
-void Button::mup(Float2_t x, Float2_t y, bool left_button, bool started_here) {
+void Button::mup(Float2_t x, Float2_t y, bool left_button, bool started_here, bool system) {
     if(_settings.disabled || not pressed()) {
         set_pointer_interaction(false);
         return;
     }
-    Entangled::mup(x, y, left_button, started_here);
+    Entangled::mup(x, y, left_button, started_here, system);
 }
     
     void Button::set_font(Font font) {

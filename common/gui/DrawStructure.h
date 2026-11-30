@@ -225,7 +225,8 @@ namespace cmn::gui {
         
         std::vector<Drawable*> collect();
         bool is_key_pressed(Codes code) const;
-        bool is_system_pressed() const;
+        bool is_system_pressed(Event) const;
+        bool _is_system_pressed() const;
         
         void Print(const Base*);
         
@@ -316,8 +317,8 @@ namespace cmn::gui {
             pointer::Events events = pointer::Events::All);
         
         Drawable* mouse_move(Float2_t x, Float2_t y);
-        Drawable* mouse_down(bool left_button);
-        Drawable* mouse_up(bool left_button);
+        Drawable* mouse_down(bool left_button, bool system);
+        Drawable* mouse_up(bool left_button, bool system);
         [[nodiscard]] bool has_active_pointer_gesture() const {
             return _pointer_gesture.has_value();
         }

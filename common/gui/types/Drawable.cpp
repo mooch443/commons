@@ -600,13 +600,14 @@ void* Drawable::custom_data(std::string_view key) const {
         }
     }
     
-    void Drawable::mdown(Float2_t x, Float2_t y, bool left_button) {
+    void Drawable::mdown(Float2_t x, Float2_t y, bool left_button, bool system) {
         const Vec2 r = global_transform().getInverse().transformPoint(Vec2(x, y));
         Event event(MBUTTON);
         event.mbutton = {
             .button = left_button ? 0 : 1,
             .pressed = true,
             .started_here = true,
+            .system = system,
             .x = (Float2_t)r.x,
             .y = (Float2_t)r.y
         }; //rx, ry};
@@ -625,11 +626,10 @@ void* Drawable::custom_data(std::string_view key) const {
         }
         
         if(!handled && parent())
-            parent()->mdown(x, y, left_button);
+            parent()->mdown(x, y, left_button, system);
     }
     
-    void Drawable::mup(Float2_t x, Float2_t y, bool left_button,
-                       bool started_here) {
+    void Drawable::mup(Float2_t x, Float2_t y, bool left_button, bool started_here, bool system) {
 #ifndef NDEBUG
         Handler handler{"mup", this};
 #endif
@@ -639,6 +639,7 @@ void* Drawable::custom_data(std::string_view key) const {
             .button = left_button ? 0 : 1,
             .pressed = false,
             .started_here = started_here,
+            .system = system,
             .x = (Float2_t)r.x,
             .y = (Float2_t)r.y
         }; //rx, ry};
@@ -657,7 +658,7 @@ void* Drawable::custom_data(std::string_view key) const {
         }
         
         if(!handled && parent())
-            parent()->mup(x, y, left_button, started_here);
+            parent()->mup(x, y, left_button, started_here, system);
 
         _being_dragged = false;
     }
@@ -1428,7 +1429,7 @@ void SectionInterface::set(CornerFlags_t flags) {
         }
         
         if(!does_receive(events) || !global_bounds().contains(x, y)
-           || (stage() && draggable() && stage()->is_system_pressed()))
+           || (stage() && draggable() && stage()->_is_system_pressed()))
             return;
         
         results.push_back(this);

@@ -964,7 +964,7 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
             base->_graph->set_dirty(NULL);
             /**/
         });
-        glfwSetMouseButtonCallback(_platform->window_handle(), [](GLFWwindow* window, int button, int action, int) {
+        glfwSetMouseButtonCallback(_platform->window_handle(), [](GLFWwindow* window, int button, int action, int mods) {
             if(button != GLFW_MOUSE_BUTTON_LEFT && button != GLFW_MOUSE_BUTTON_RIGHT)
                 return;
             
@@ -979,6 +979,13 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
             e.mbutton.x = Float2_t(xpos * io.DisplayFramebufferScale.x) * base->_dpi_scale;
             e.mbutton.y = Float2_t(ypos * io.DisplayFramebufferScale.y) * base->_dpi_scale;
             e.mbutton.button = GLFW_MOUSE_BUTTON_RIGHT == button ? 1 : 0;
+            
+#ifdef __APPLE__
+            constexpr int system_modifier = GLFW_MOD_SUPER;
+#else
+            constexpr int system_modifier = GLFW_MOD_CONTROL;
+#endif
+            e.mbutton.system = (mods & system_modifier) != 0;
 
             base->event(e);
             base->_graph->set_dirty(NULL);

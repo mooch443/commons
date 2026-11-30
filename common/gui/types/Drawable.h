@@ -351,9 +351,9 @@ namespace cmn::gui {
         
         //! Mouse-down is repeatedly called, even if the mouse is just
         //  continously pressed but moved.
-        virtual void mdown(Float2_t x, Float2_t y, bool left_button);
+        virtual void mdown(Float2_t x, Float2_t y, bool left_button, bool system);
         virtual void mup(Float2_t x, Float2_t y, bool left_button,
-                         bool started_here);
+                         bool started_here, bool system);
         virtual Drawable* scroll(Event e);
         
         virtual bool kdown(Event e);

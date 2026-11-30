@@ -130,8 +130,8 @@ namespace cmn::gui {
         void set_line_clr(const Color& line_clr);
         
         void update() override;
-        void mdown(Float2_t x, Float2_t y, bool left_button) override;
-        void mup(Float2_t x, Float2_t y, bool left_button, bool started_here) override;
+        void mdown(Float2_t x, Float2_t y, bool left_button, bool system) override;
+        void mup(Float2_t x, Float2_t y, bool left_button, bool started_here, bool system) override;
         void set_toggleable(bool v);
         void set_toggle(bool v);
         

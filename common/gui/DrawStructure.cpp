@@ -690,7 +690,7 @@ std::optional<std::shared_ptr<Dialog>> DrawStructure::dialog(const std::string &
 
     Drawable* DrawStructure::dispatch_captured_drag(Float2_t x, Float2_t y) {
         auto* target = captured_drag_target();
-        if(not target || is_system_pressed())
+        if(not target || _is_system_pressed())
             return target;
 
         auto pos = target->global_transform()
@@ -753,7 +753,7 @@ std::optional<std::shared_ptr<Dialog>> DrawStructure::dialog(const std::string &
         {
             const auto gesture = *_pointer_gesture;
             // A split click/drag gesture remains provisional until this threshold.
-            if(not is_system_pressed()
+            if(not _is_system_pressed()
                && _pointer_presses[0]
                && _pointer_presses[0]->exceeded_drag_threshold)
             {
@@ -773,7 +773,7 @@ std::optional<std::shared_ptr<Dialog>> DrawStructure::dialog(const std::string &
         return d;
     }
     
-    Drawable* DrawStructure::mouse_down(bool left_button) {
+    Drawable* DrawStructure::mouse_down(bool left_button, bool system) {
         const auto button_index = left_button ? 0u : 1u;
         const bool first_set = not mouse_state[button_index];
         mouse_state[button_index] = true;
@@ -844,12 +844,12 @@ std::optional<std::shared_ptr<Dialog>> DrawStructure::dialog(const std::string &
         }
         
         if(d) {
-            d->mdown(x, y, left_button); // ? dragging
+            d->mdown(x, y, left_button, system); // ? dragging
 
             if(_mdown_object == d
                && first_set
                && left_button
-               && not is_system_pressed()
+               && not system
                && drag_target == d)
             {
                 begin_drag_capture(drag_target, Vec2(x, y));
@@ -859,7 +859,7 @@ std::optional<std::shared_ptr<Dialog>> DrawStructure::dialog(const std::string &
         return _mdown_object == d ? d : nullptr;
     }
     
-    Drawable* DrawStructure::mouse_up(bool left_button) {
+    Drawable* DrawStructure::mouse_up(bool left_button, bool system) {
         const auto button_index = left_button ? 0u : 1u;
         mouse_state[button_index] = false;
         const auto press = std::exchange(
@@ -879,7 +879,7 @@ std::optional<std::shared_ptr<Dialog>> DrawStructure::dialog(const std::string &
                 remained_click
                 && release_target
                 && _mdown_object == release_target
-                && release_target->is_child_of(_selected_object));
+                && release_target->is_child_of(_selected_object), system);
         };
 
         if(left_button && captured_drag_target()) {
@@ -911,7 +911,7 @@ std::optional<std::shared_ptr<Dialog>> DrawStructure::dialog(const std::string &
                 click_target->mdown(
                     gesture->down_position.x,
                     gesture->down_position.y,
-                    true);
+                    true, system);
             }
             if(click_target
                && _mdown_object == click_target)
@@ -922,7 +922,7 @@ std::optional<std::shared_ptr<Dialog>> DrawStructure::dialog(const std::string &
                     y,
                     true,
                     remained_click
-                    && release_target == click_target);
+                    && release_target == click_target, system);
             }
 
             _mdown_object = nullptr;
@@ -996,9 +996,9 @@ void DrawStructure::clear_event_exception_handler(std::source_location source) {
             }
             case MBUTTON:
                 if(e.mbutton.pressed)
-                    d = mouse_down(e.mbutton.button == 0);
+                    d = mouse_down(e.mbutton.button == 0, e.mbutton.system);
                 else
-                    d = mouse_up(e.mbutton.button == 0);
+                    d = mouse_up(e.mbutton.button == 0, e.mbutton.system);
                 break;
             case KEY:
                 if(e.key.pressed)
@@ -1038,7 +1038,7 @@ void DrawStructure::clear_event_exception_handler(std::source_location source) {
             p = p->parent())
         {
             if(p->pressed())
-                p->mup(0, 0, true, false);
+                p->mup(0, 0, true, false, _is_system_pressed());
             p->deselect();
         }
         
@@ -1089,12 +1089,20 @@ void DrawStructure::clear_event_exception_handler(std::source_location source) {
         return pressed_keys.count(code);
     }
 
-    bool DrawStructure::is_system_pressed() const {
+bool DrawStructure::_is_system_pressed() const {
 #ifdef __APPLE__
-        return is_key_pressed(Codes::LSystem) || is_key_pressed(Codes::RSystem);
+    return is_key_pressed(Codes::LSystem) || is_key_pressed(Codes::RSystem);
 #else
-        return is_key_pressed(Codes::LControl) || is_key_pressed(Codes::RControl);
+    return is_key_pressed(Codes::LControl) || is_key_pressed(Codes::RControl);
 #endif
+}
+
+    bool DrawStructure::is_system_pressed(Event e) const {
+        if(e.type == EventType::MBUTTON)
+        {
+            return e.mbutton.system || _is_system_pressed();
+        }
+        return _is_system_pressed();
     }
     
     bool DrawStructure::text_entered(char c) {

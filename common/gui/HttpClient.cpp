@@ -137,6 +137,7 @@ Httpd::Response HttpClient::page(const std::string &url) {
         Event e(MBUTTON);
         e.mbutton.button = 0;
         e.mbutton.pressed = true;
+        e.mbutton.system = false;
         
         if(!_gui.event(e))
             _event_handler(e);
@@ -148,6 +149,7 @@ Httpd::Response HttpClient::page(const std::string &url) {
         Event e(MBUTTON);
         e.mbutton.button = 0;
         e.mbutton.pressed = false;
+        e.mbutton.system = false;
         
         if(!_gui.event(e))
             _event_handler(e);

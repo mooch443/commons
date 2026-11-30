@@ -69,7 +69,7 @@ namespace cmn::gui {
         
         // TODO: Must also accept this from Httpd!
         if(!nowindow) {
-            system = stage() && stage()->is_system_pressed();
+            system = stage() && stage()->_is_system_pressed();
             alt = stage() && (stage()->is_key_pressed(RAlt) || stage()->is_key_pressed(LAlt));
         }
         

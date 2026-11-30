@@ -256,6 +256,7 @@ namespace cmn::gui {
         // True on mouse-down. On mouse-up, also requires release on the
         // original target without having crossed the drag threshold.
         bool started_here;
+        bool system;
         Float2_t x, y;
     };
     

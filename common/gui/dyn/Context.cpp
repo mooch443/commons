@@ -1200,7 +1200,11 @@ void Context::init() const {
                 REQUIRE_EXACTLY(2, props);
                 
                 std::string_view p0(props.parameters.front());
-                auto array = Meta::fromStr<std::vector<std::string>>(props.parameters.back());
+                const auto& collection = props.parameters.back();
+                if(utils::trim(collection) == "null")
+                    return false;
+
+                auto array = Meta::fromStr<std::vector<std::string>>(collection);
                 
                 return std::find(array.begin(), array.end(), p0) != array.end();
             }),
@@ -1541,6 +1545,9 @@ void Context::init() const {
             VarFunc("empty", [](const VarProps& props) -> bool {
                 REQUIRE_EXACTLY(1, props);
                 auto trunc = utils::trim(props.parameters.front());
+                if(trunc == "null")
+                    return true;
+
                 if(not trunc.empty() && is_in(trunc.front(), '[', '{')) {
                     return util::parse_array_parts(util::truncate(trunc)).empty();
                 }
@@ -1552,6 +1559,9 @@ void Context::init() const {
 
                 auto trunc = std::string_view(props.parameters.at(1));
                 auto trimmed = utils::trim(trunc);
+                if(trimmed == "null")
+                    return false;
+
                 if(not trimmed.empty() && is_in(trimmed.front(), '{')) {
                     auto key = Meta::fromStr<std::string>(props.parameters.front());
                     auto parts = util::parse_array_parts(util::truncate(utils::trim(trunc)));
@@ -1576,6 +1586,9 @@ void Context::init() const {
                 REQUIRE_EXACTLY(1, props);
 
                 auto trunc = utils::trim(props.parameters.front());
+                if(trunc == "null")
+                    return {};
+
                 if(not trunc.empty() && is_in(trunc.front(), '{')) {
                     std::vector<std::string> result;
                     auto parts = util::parse_array_parts(util::truncate(trunc));
@@ -1600,6 +1613,8 @@ void Context::init() const {
                 
                 auto trunc = std::string_view(props.parameters.at(1));
                 auto trimmed = utils::trim(trunc);
+                if(trimmed == "null")
+                    throw InvalidArgumentException("Cannot index null in ", props);
                 
                 if(trimmed.empty())
                 {
@@ -1686,8 +1701,11 @@ void Context::init() const {
                 REQUIRE_EXACTLY(1, props);
                 
                 auto trunc = std::string_view(props.parameters.at(0));
-                if(auto trimmed = utils::trim(trunc);
-                   trimmed.empty())
+                auto trimmed = utils::trim(trunc);
+                if(trimmed == "null")
+                    return 0;
+
+                if(trimmed.empty())
                 {
                     return trunc.length();
                     
