@@ -98,7 +98,7 @@ void List::set(LabelAutoSize_t auto_limit) {
     }
     
     _auto_limit_size = auto_limit;
-    set_content_changed(true);
+    update_sizes();
 }
 
 void List::set(LabelCornerFlags flags) {
@@ -508,7 +508,8 @@ Drawable* List::tooltip_object()
         auto size = _size;
         if(_size.width != _width_limit)
             _width_limit = _size.width;
-        size.width = _width_limit > 0 ? min(_width_limit, width()) : _size.width;
+        if(_auto_limit_size && _width_limit > 0)
+            size.width = min(_width_limit, _max_w + 20);
         
         if(size.Equals(_bounds.size()))
             return;

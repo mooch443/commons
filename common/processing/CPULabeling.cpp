@@ -52,7 +52,7 @@ void merge_lines(Source::RowRef &previous_vector,
     auto previous_end = previous_vector.end();
     size_t hint = std::distance(current_vector.begin(), current_vector.end());
     // Use the current_vector size as a hint; could be smarter if you have better info
-    size_t reserve_hint = std::max<size_t>(64, hint);
+    size_t reserve_hint = hint <= 64 ? 64 : 1;
     
     while (current != current_end) {
         auto curr_lit = current->Lit;
