@@ -893,6 +893,20 @@ public:
         _property_changed = false;
         return _property;
     }
+    
+    template<typename Fn>
+        requires (std::invocable<Fn, T&>)
+    void apply_if(Fn&& fn) {
+        std::lock_guard<std::mutex> lock(_mutex);
+        if constexpr(requires (T t) {
+            { (bool)t } -> std::same_as<bool>;
+        }) {
+            if((bool)_property)
+                fn(_property);
+        } else {
+            static_assert(std::same_as<T, bool>, "Cannot assess whether the property is set or not if it cant convert to bool");
+        }
+    }
 
     bool hasChanged() const {
         std::lock_guard<std::mutex> lock(_mutex);
