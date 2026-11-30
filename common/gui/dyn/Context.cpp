@@ -7,6 +7,7 @@
 #include <misc/DisplayValue.h>
 #include <file/PathArray.h>
 #include <file/DataLocation.h>
+#include <gui/ParseLayoutTypes.h>
 
 namespace cmn::gui::dyn {
 
