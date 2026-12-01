@@ -1224,19 +1224,21 @@ LabeledPathArray::LabeledPathArray(GUITaskQueue_t* gui, const std::string& name,
         }
     });
     
-    // Initialize StaticText
-    _dropdown->set_preview(Layout::Ptr(new gui::StaticText(StaticText::FadeOut_t{1.f})));
-    
-    _layout = derived_ptr<PathArrayView>(new gui::PathArrayView(std::vector<Layout::Ptr>{_dropdown, _dropdown->preview()}, attr::Margins{0, 0, 0, 0}));
+    _layout = derived_ptr<PathArrayView>(new gui::PathArrayView(std::vector<Layout::Ptr>{_dropdown}, attr::Margins{0, 0, 0, 0}));
     auto view = static_cast<PathArrayView*>(_layout.get());
-    view->text = (StaticText*)_dropdown->preview().get();
     view->control = _dropdown.get();
     _layout->set_policy(VerticalLayout::Policy::LEFT);
     
-    if(context->obj.contains("preview")
-       && context->obj.at("preview").is_object())
+    if(auto preview = context->obj.find("preview");
+       preview != context->obj.end() && preview->second.is_object()
+       && preview->second.get_object().contains("show")
+       && preview->second.get_object().at("show").is_boolean()
+       && preview->second.get_object().at("show").get_boolean())
     {
-        auto &text = context->obj.at("preview").get_object();
+        _dropdown->set_preview(Layout::Ptr(new gui::StaticText(StaticText::FadeOut_t{1.f})));
+        _layout->add_child(_dropdown->preview());
+        view->text = _dropdown->preview().get();
+        auto &text = preview->second.get_object();
         if(text.contains("font")) {
             Font font = parse_font(text);
             _dropdown->preview()->set(Font_t{font});
@@ -1305,8 +1307,9 @@ void LabeledPathArray::asyncUpdateItems(CustomDropdown& dropdown, const Retrieva
         }
         dropdown.set_items(items);
     } catch (const UtilsException&) { }
-    dropdown.preview()->set_txt(files.empty() ? "No matches found"
-        : settings::htmlify(utils::find_replace(Meta::toStr(files), "\"", "")));
+    if(dropdown.preview())
+        dropdown.preview()->set_txt(files.empty() ? "No matches found"
+            : settings::htmlify(utils::find_replace(Meta::toStr(files), "\"", "")));
 }
 
 std::optional<file::PathArray> LabeledPathArray::bound_source() const {

@@ -44,6 +44,13 @@ public:
     void update() override;
     
     using gui::Dropdown::set;
+    void set(FillClr clr) override {
+        textfield()->set(clr);
+    }
+    void set(LabelFillClr_t clr) {
+        Dropdown::set(clr);
+        textfield()->set(FillClr{(Color)clr});
+    }
     void set(SizeLimit limit) {
         if(_preview)
             _preview->set(limit);

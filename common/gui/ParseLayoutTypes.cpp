@@ -852,7 +852,7 @@ Layout::Ptr LayoutContext::create_object<LayoutType::settings>()
         if(obj.contains("desc")) {
             ref->set_description(obj.at("desc").get<std::string>());
         }
-        
+
         ref->set(font);
         ref->set(attr::FillClr{fill});
         ref->set(attr::LineClr{line});
@@ -887,7 +887,11 @@ Layout::Ptr LayoutContext::create_object<LayoutType::settings>()
             
             LabelLineColor_t line_clr{ dyn::get(state, p, Color(200,200,200,200), "line", hash, "label_")};
             ref->set(line_clr);
-            LabelFillClr_t fill_clr{ dyn::get(state, p, Color(50,50,50,200), "fill", hash, "label_")};
+            const bool path_editor = ref->representative().is<CustomDropdown>();
+            // Both attributes paint the path text field. Bind only the explicit label fill when present.
+            if(path_editor && p.contains("fill"))
+                hashed->patterns.erase("fill");
+            LabelFillClr_t fill_clr{ dyn::get(state, p, path_editor ? fill : Color(50,50,50,200), "fill", hash, "label_")};
             ref->set(fill_clr);
             LabelColor_t color{ dyn::get(state, p, Color(225,225,225,200), "color", hash, "label_")};
             ref->set(color);
@@ -1016,7 +1020,9 @@ template <>
 Layout::Ptr LayoutContext::create_object<LayoutType::textfield>()
 {
     std::string text = get(std::string(), "text");
-    auto ptr = Layout::Make<Textfield>{attr::Str(text), attr::Scale(scale), attr::Origin(origin), font}();
+    auto placeholder = get(std::string(), "placeholder");
+
+    auto ptr = Layout::Make<Textfield>{attr::Str(text), attr::Scale(scale), attr::Origin(origin), attr::Placeholder_t(placeholder), font}();
     auto textfield = ptr.to<Textfield>();
     auto bind_text_action = [&](const char* field, auto&& apply) {
         if(!obj.count(field))

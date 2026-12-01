@@ -346,9 +346,16 @@ void Combobox::set(attr::Postfix postfix) {
 void Combobox::set(attr::SizeLimit limit) {
     if(_settings.sizeLimit != limit) {
         _settings.sizeLimit = limit;
-        if(_value)
-            _value->set(limit);
         set_content_changed(true);
+    }
+    if(_value) {
+        if(dynamic_cast<const LabeledPathArray*>(_value.get())) {
+            // The matches preview shares the editor's column with the reset button beside it.
+            const auto width = _value->representative()->width();
+            if(limit.width <= 0 || limit.width > width)
+                limit.width = width;
+        }
+        _value->set(limit);
     }
 }
 void Combobox::set(attr::HighlightClr clr) {
@@ -414,7 +421,7 @@ void Combobox::update_value() {
     if(_settings.label_font) _value->set(*_settings.label_font);
     if(_settings.item_font) _value->set(*_settings.item_font);
     _value->set(_settings.highlight);
-    _value->set(_settings.sizeLimit);
+    set(_settings.sizeLimit);
     _value->set(_settings.list_line_clr);
     _value->set(_settings.list_fill_clr);
     _value->set(LabelFillClr_t{(Color)_settings.fill_clr});

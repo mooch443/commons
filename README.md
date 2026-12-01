@@ -221,6 +221,7 @@ For the JSON configuration (\`test_gui.json\`) that accompanies this example, yo
             },
             "size":[800,40],
             "preview":{
+              "show":true,
               "max_size":[800,100],
               "font": { "size": 0.5 }
             }

@@ -496,7 +496,7 @@ void Textfield::set_postfix(const std::string &p) {
               border_color = line_color();
         
         if(!valid())
-            base_color = BrightRed.alpha(210);
+            base_color = BrightRed.alpha(base_color.a);
         if(read_only()) {
             base_color = base_color.exposure(0.9);
             _text_display.set_color(DarkGray);
@@ -504,11 +504,12 @@ void Textfield::set_postfix(const std::string &p) {
             _text_display.set_color(text_color());
         
         if(hovered())
-            base_color = base_color.alpha(255);
+            base_color = base_color.multiply_alpha(1.2f);
         else if(selected())
-            base_color = base_color.alpha(230);
+            base_color = base_color.multiply_alpha(1.1f);
         
-        set(FillClr{base_color});
+        // Paint the interaction state without writing it back to the configured fill.
+        Entangled::set(FillClr{base_color});
         set(LineClr{border_color});
         //set_background(base_color, border_color);
         
