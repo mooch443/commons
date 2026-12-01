@@ -1165,8 +1165,6 @@ LabeledPathArray::LabeledPathArray(GUITaskQueue_t* gui, const std::string& name,
     });
     _dropdown->set([this](auto, const Dropdown::TextItem& item) {
         // on select
-        ref().container().set_print_by_default(true);
-        Print("Selecting ", item.name());
         const auto& path = _dropdown->text();
         if(not path.empty() && not is_literal_value(parameter_name(), path) && file::from_launch_dir(path).is_folder()) {
             _dropdown->textfield()->set_text(_dropdown->text()+file::Path::os_sep());

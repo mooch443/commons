@@ -10,7 +10,7 @@ namespace std {
 namespace cmn {
 namespace sprite {
 
-Map::Map(const Map& other) {
+Map::Map(const Map& other) : _print_by_default(other._print_by_default) {
     *this = other;
 }
 
@@ -108,6 +108,7 @@ Map& Map::operator=(const Map& other) {
     for(size_t i = 0; i < other_keys.size(); ++i) {
         if(not found_keys[i] && _props.contains(other_keys[i])) {
             auto name = other_keys[i];
+            _props.at(name)->set_do_print(print_by_default);
             for(auto &fn : _general_callbacks) {
                 auto id = _props.at(name)->registerCallback(fn);
                 _registered_general_callbacks.emplace_back(name, id);
@@ -145,7 +146,7 @@ Map& Map::operator=(const Map& other) {
         it = _pending_callbacks.erase(it);
     }
     
-    _print_by_default = error ? print_by_default : other._print_by_default;
+    _print_by_default = print_by_default;
     if(error)
         std::rethrow_exception(error);
 

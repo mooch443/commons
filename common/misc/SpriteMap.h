@@ -263,11 +263,14 @@ concept Iterable = requires(T obj) {
             auto guard = LOGGED_LOCK(mutex());
             if (_print_by_default != value) {
                 _print_by_default = value;
-
-                for(auto &[key, v] : _props)
-                    v->set_do_print(value);
             }
 		}
+        
+        void set_all_print_values_to(bool value) {
+            auto guard = LOGGED_LOCK(mutex());
+            for(auto &[key, v] : _props)
+                v->set_do_print(value);
+        }
 
         /**
          * @brief Registers a shutdown callback function.

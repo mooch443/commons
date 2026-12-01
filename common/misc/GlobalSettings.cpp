@@ -59,9 +59,9 @@ GlobalSettings::MutableSnapshot::MutableSnapshot(const Configuration& source) {
 
     std::shared_lock guard(defaults_mutex());
     auto* settings = instance();
-    config = source;
-    current_defaults = settings->_current_defaults;
-    current_defaults_with_config = settings->_current_defaults_with_config;
+    config = Configuration(source);
+    current_defaults = sprite::Map(settings->_current_defaults);
+    current_defaults_with_config = sprite::Map(settings->_current_defaults_with_config);
     command_line = std::make_unique<CommandLine>(CommandLine::instance());
 }
 
