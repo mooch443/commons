@@ -867,51 +867,36 @@ LabeledPath::LabeledPath(GUITaskQueue_t* gui, std::string name, const std::strin
     _dropdown = new CustomDropdown(Box(0, 0, 500, 28));
     _dropdown.to<CustomDropdown>()->textfield()->set_placeholder("Please enter a path...");
     
-    _select_handler = _dropdown->add_event_handler(EventType::SELECT, [&](Event e) {
-        auto r = ref();
-        if(not e.select.selected && r.valid()) {
-            if(r.get().is_optional()) {
-                auto value = r.value<std::optional<file::Path>>();
-                if(value)
-                    _dropdown->textfield()->set_text(value->str());
-                else
-                    _dropdown->textfield()->set_text("");
-            } else
-                _dropdown->textfield()->set_text(r.value<file::Path>().str());
-        }
+    _dropdown->set(ClosesAfterSelect(false));
+    _select_handler = _dropdown->add_event_handler(EventType::SELECT, [this](Event e) {
+        // Enter deselects the textfield before accepting a highlighted suggestion.
+        if(e.select.selected || (_dropdown->stage() && _dropdown->stage()->is_key_pressed(Keyboard::Return)))
+            return;
+
+        commit_text();
+        if(ref().valid())
+            update_ref_in_main_thread();
     });
     _dropdown->on_select([this](auto, const Dropdown::TextItem &item) {
         file::Path path = item.name();
-        if(path.empty())
-            path = _dropdown->textfield()->text();
-        
-        if(!_validity || _validity(path))
-        {
-            Print("Selected ", path, " item.name()=",item.name(), " display_name=", item.display_name());
-            
-            ref().get() = path;
-            
-            if(path.is_folder()) {
-                if(_path != path) {
-                    change_folder(path);
-                    _path = path;
-                }
-                
-                _dropdown->select_textfield();
-                _dropdown->set_opened(true);
-            } else {
-                _dropdown->set_opened(false);
-            }
-            //if(_dropdown->stage())
-            //    _dropdown->stage()->select(nullptr);
-            
-        } else
-            FormatError("Path ",path," cannot be opened.");
+        Print("Selected ", path, " item.name()=",item.name(), " display_name=", item.display_name());
+        _dropdown->textfield()->set_text(item.name());
+        _path = path;
+        _edited = true;
+        if(path.is_folder()) {
+            change_folder(path);
+            _dropdown->select_textfield();
+            _dropdown->set_opened(true);
+        } else {
+            commit_text();
+            _dropdown->set_opened(false);
+        }
     });
     
     _dropdown->on_text_changed([this](std::string str) {
         auto path = file::Path(str);
-        auto file = (std::string)path.filename();
+        _path = path;
+        _edited = true;
         
         auto folder = utils::endsWith(str, file::Path::os_sep()) ? path : path.remove_filename();
         if(not folder.empty() && folder.is_folder()) {
@@ -922,24 +907,15 @@ LabeledPath::LabeledPath(GUITaskQueue_t* gui, std::string name, const std::strin
             _should_reload.reset();
             _dropdown->set_items({});
         }
-        
-        _path = path;
-        if(auto r = ref();
-           r.get().is_optional())
-        {
-            if(r.get().value<std::optional<file::Path>>() != path)
-                r.get() = std::optional<file::Path>(path);
-            
-        } else if(r.get().value<file::Path>() != path) {
-            r.get() = path;
-        }
     });
     
     _dropdown->set(Textfield::OnEnter_t{
-        [list = &_dropdown->list()](){
-            if(!list->items().empty()) {
-                list->select_highlighted_item();
-            }
+        [this](){
+            auto item = _dropdown->currently_hovered_item().value_or(_dropdown->selected_item());
+            if(item.ID() != Dropdown::Item::INVALID_ID)
+                _dropdown->on_select()(Dropdown::RawIndex{}, item);
+            else
+                commit_text();
         }
     });
     
@@ -979,8 +955,27 @@ LabeledPath::LabeledPath(GUITaskQueue_t* gui, std::string name, const std::strin
 LabeledPath::~LabeledPath() {
     _dropdown->remove_event_handler(EventType::SELECT, _select_handler);
     _dropdown->on_select({});
+    _dropdown->set(Textfield::OnEnter_t{});
     _dropdown->on_text_changed({});
     _dropdown->set_update_callback(nullptr);
+}
+
+void LabeledPath::commit_text() {
+    if(not _edited)
+        return;
+    _edited = false;
+
+    auto r = ref();
+    if(not r.valid() || (r.get().is_optional() && not r.get().optional_has_value()))
+        return;
+
+    const file::Path path(_dropdown->text());
+    if(not _validity || _validity(path))
+        r.get() = path;
+    else {
+        FormatError("Path ", path, " cannot be opened.");
+        update_ref_in_main_thread();
+    }
 }
 
 void LabeledPath::asyncUpdateItems(std::weak_ptr<Dropdown> dropdown, std::vector<Dropdown::TextItem>&& items)

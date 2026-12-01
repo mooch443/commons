@@ -435,9 +435,11 @@ struct LabeledPath : public LabeledField {
     file::Path _path;
     std::optional<file::Path> _folder;
     std::function<bool(file::Path)> _validity;
+    bool _edited{false};
     
     LabeledPath(GUITaskQueue_t*, std::string name, const std::string& desc, file::Path path, sprite::Map* local_settings = nullptr);
     ~LabeledPath();
+    void commit_text();
     void add_to(std::vector<Layout::Ptr>& v) override {
         LabeledField::add_to(v);
         v.push_back(_dropdown);
