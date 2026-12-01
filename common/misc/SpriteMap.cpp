@@ -93,7 +93,12 @@ Map& Map::operator=(const Map& other) {
     std::exception_ptr error;
     try {
         for(std::string_view name : need_to_copy) {
+            bool print_before = has(name) ? at(name)->do_print() : false;
+            if(print_before)
+                (*this)[name].get().set_do_print(false);
             other._props.at(name)->copy_to(*this);
+            if(print_before)
+                (*this)[name].get().set_do_print(true);
         }
     } catch(...) {
         error = std::current_exception();
