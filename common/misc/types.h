@@ -535,6 +535,8 @@ struct Pose {
         return points.at(index);
     }
     
+    [[nodiscard]] Size2 dimensions() const noexcept;
+    
     [[nodiscard]] size_t size() const noexcept { return points.size(); }
     [[nodiscard]] bool empty() const noexcept { return points.empty(); }
 
@@ -618,6 +620,44 @@ struct Pose {
     }
     glz::generic to_json() const;
 };
+
+template<std::ranges::range T>
+Size2 dimensions_of(const T& points) noexcept {
+    Bounds bds(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+    for(auto &pt : points) {
+        if constexpr(requires (decltype(pt) p) {
+            { p.valid() } -> std::convertible_to<bool>;
+        }) {
+            if(not pt.valid())
+                continue;
+        }
+        if constexpr(requires (decltype(pt) p) {
+            { p.visible() } -> std::convertible_to<bool>;
+        }) {
+            if(not pt.visible())
+                continue;
+        }
+        
+        Float2_t x, y;
+        if constexpr(requires (decltype(pt) p) {
+            { p.x() } -> std::convertible_to<Float2_t>;
+        }) {
+            x = pt.x();
+            y = pt.y();
+        } else {
+            x = pt.x;
+            y = pt.y;
+        }
+        
+        if(x < bds.x)      bds.x = x;
+        if(y < bds.y)      bds.y = y;
+        if(x > bds.width)  bds.width = x;
+        if(y > bds.height) bds.height = y;
+    }
+    if(bds.x == FLT_MAX || bds.y == FLT_MAX)
+        return Size2();
+    return bds.size() - bds.pos();
+}
 
 struct SegmentedOutlines {
     struct Outline {

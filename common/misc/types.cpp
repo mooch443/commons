@@ -192,6 +192,10 @@ glz::generic blob::Pose::to_json() const {
     return j;
 }
 
+Size2 blob::Pose::dimensions() const noexcept {
+    return dimensions_of(points);
+}
+
 }
 
 namespace cmn::tf {
