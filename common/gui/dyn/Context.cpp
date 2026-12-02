@@ -1678,30 +1678,27 @@ void Context::init() const {
                     }
                     
                     throw InvalidArgumentException("Cannot find key ", no_quotes(key)," in ", trunc);
-                    
-                } else {
-                    auto index = Meta::fromStr<size_t>(props.parameters.front());
-                    
-                    if(trimmed.length() > 1
-                       && is_in(trimmed.front(), '[', '{')
-                       && is_in(trimmed.back(),  '}', ']'))
-                    {
-                        return std::string(util::access_array_part(util::truncate(trimmed), index));
-                        
-                    } else if(trimmed.length() > 1
-                              && is_in(trimmed.front(), '\'', '"')
-                              && is_in(trimmed.back(), '\'', '"'))
-                    {
-                        std::string result;
-                        utils::fast_fromstr_N(result, trunc, index + 1);
-                        return std::string(1, result.at(index));
-                        
-                    } else {
-                        return std::string(1, trunc.at(index));
-                    }
                 }
                 
-                throw InvalidArgumentException("Needs to be an indexable type, got ", props, " instead.");
+                auto index = Meta::fromStr<size_t>(props.parameters.front());
+                
+                if(trimmed.length() > 1
+                   && is_in(trimmed.front(), '[', '{')
+                   && is_in(trimmed.back(),  '}', ']'))
+                {
+                    return std::string(util::access_array_part(util::truncate(trimmed), index));
+                    
+                } else if(trimmed.length() > 1
+                          && is_in(trimmed.front(), '\'', '"')
+                          && is_in(trimmed.back(), '\'', '"'))
+                {
+                    std::string result;
+                    utils::fast_fromstr_N(result, trunc, index + 1);
+                    return std::string(1, result.at(index));
+                    
+                } else {
+                    return std::string(1, trunc.at(index));
+                }
             }),
             VarFunc("flatten", [](const VarProps& props) -> std::vector<std::string> {
                 REQUIRE_EXACTLY(1, props);

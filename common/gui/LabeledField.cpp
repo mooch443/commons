@@ -700,6 +700,11 @@ _list(new gui::List(
       
       list->set_folded(true);
       if(list->stage()) {
+          if(auto* selected = list->stage()->selected_object();
+             selected && selected->is_child_of(list))
+          {
+              list->stage()->select(nullptr);
+          }
           if(list->hovered()) {
               list->stage()->do_hover(nullptr);
           }
