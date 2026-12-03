@@ -1013,6 +1013,14 @@ public:
         auto set = std::set<std::string>{begin(), end()};
         return Meta::toStr(set);
     }
+    
+    bool contains(std::string_view key) const {
+        for(auto &v : *this) {
+            if(key == v)
+                return true;
+        }
+        return false;
+    }
 };
 
 

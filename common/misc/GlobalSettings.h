@@ -338,7 +338,7 @@ protected:
 
             MutableSnapshot() = default;
             explicit MutableSnapshot(const Configuration&);
-            void apply() const;
+            void apply(const ExtendableVector& = {}) const;
         };
         
         class Snapshot : public MutableSnapshot {

@@ -226,7 +226,8 @@ concept Iterable = requires(T obj) {
         typedef std::shared_ptr<PropertyType> Store;
         
     protected:
-        robin_hood::unordered_flat_map<std::string_view, Store, MultiStringHash, MultiStringEqual> _props;
+        using MapType = robin_hood::unordered_flat_map<std::string_view, Store, MultiStringHash, MultiStringEqual>;
+        MapType _props;
 
         std::atomic<std::size_t> _id_counter{0u};
         robin_hood::unordered_flat_map<std::size_t, std::function<void(Map*)>> _shutdown_callbacks;
@@ -678,10 +679,12 @@ concept Iterable = requires(T obj) {
             return result;
         }
         
-        void apply(auto&& Fn) {
-            auto guard = LOGGED_LOCK(mutex());
-            for(auto &[key, value] : _props) {
-                Fn(key, value);
+        template<typename Fn, typename Self, typename Map_t = std::conditional_t<std::is_const_v<Self>, const MapType&, MapType&>>
+            requires (not std::is_const_v<Self> && std::invocable<Fn, std::string_view, PropertyType&>) || std::invocable<Fn, std::string_view, const PropertyType&>
+        void apply(this Self& self, Fn&& fn) {
+            auto guard = LOGGED_LOCK(self.mutex());
+            for(auto &[key, value] : (Map_t)self._props) {
+                fn(key, static_cast<std::conditional_t<std::is_const_v<Self>, const PropertyType&, PropertyType&>>(*value));
             }
         }
         

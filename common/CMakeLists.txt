@@ -142,6 +142,7 @@ function(commons_configure_target target)
     # If omitted, this target compiles and owns the PCH.
     set(_pch_reuse_from "${ARGV1}")
 
+    target_compile_features(${target} PUBLIC cxx_std_23)
     target_include_directories(${target} PUBLIC
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../flat_hash_map>"
@@ -426,7 +427,7 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "^(Apple)?Clang$")
 endif()
 
 try_compile(HAVE_CONCEPT_IMPLEMENTATION "${CMAKE_BINARY_DIR}/temp" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_concepts.cpp"
-             CXX_STANDARD 20
+             CXX_STANDARD 23
              CXX_STANDARD_REQUIRED TRUE)
 if(${HAVE_CONCEPT_IMPLEMENTATION})
     foreach(target ${COMMONS_ACTIVE_TARGETS})

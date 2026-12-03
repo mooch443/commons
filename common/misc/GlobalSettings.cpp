@@ -69,8 +69,8 @@ std::shared_ptr<GlobalSettings::MutableSnapshot> GlobalSettings::mutable_snapsho
     return read([](const Configuration& config) { return std::make_shared<MutableSnapshot>(config); });
 }
 
-void GlobalSettings::MutableSnapshot::apply() const {
-    GlobalSettings::write([this](Configuration& target) {
+void GlobalSettings::MutableSnapshot::apply(const ExtendableVector& exclude) const {
+    GlobalSettings::write([this, &exclude](Configuration& target) {
         {
             std::unique_lock guard(defaults_mutex());
             auto* settings = instance();
@@ -80,7 +80,18 @@ void GlobalSettings::MutableSnapshot::apply() const {
         if(command_line)
             CommandLine::instance() = *command_line;
         // Copy assignment retains the live maps' callback registrations.
-        target = config;
+        if(exclude.empty()) {
+            target = config;
+        } else {
+            auto values = config.values;
+            for(const auto& key : exclude) {
+                if(target.values.has(key))
+                    target.values.at(key).get().copy_to(values);
+                else
+                    values.erase_if(key);
+            }
+            target.values = values;
+        }
     });
 }
 
