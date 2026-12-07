@@ -11,18 +11,349 @@ index 3be61ae..40abb9c 100644
 diff --git a/portable-file-dialogs.h b/portable-file-dialogs.h
 --- a/portable-file-dialogs.h
 +++ b/portable-file-dialogs.h
-@@ -1298,12 +1298,17 @@
+@@ -304,14 +304,6 @@
+     std::vector<std::string> vector_result();
+
+ #if _WIN32
+-    static int CALLBACK bffcallback(HWND hwnd, UINT uMsg, LPARAM, LPARAM pData);
+-#if PFD_HAS_IFILEDIALOG
+-    std::string select_folder_vista(IFileDialog *ifd, bool force_path);
+-#endif
+-
+-    std::wstring m_wtitle;
+-    std::wstring m_wdefault_path;
+-
+     std::vector<std::string> m_vector_result;
+ #endif
+ };
+@@ -896,10 +888,8 @@
+ inline internal::platform::ole32_dll::ole32_dll()
+     : dll("ole32.dll")
+ {
+-    // Use COINIT_MULTITHREADED because COINIT_APARTMENTTHREADED causes crashes.
+-    // See https://github.com/samhocevar/portable-file-dialogs/issues/51
+     auto coinit = proc<HRESULT WINAPI (LPVOID, DWORD)>(*this, "CoInitializeEx");
+-    m_state = coinit(nullptr, COINIT_MULTITHREADED);
++    m_state = coinit ? coinit(nullptr, COINIT_APARTMENTTHREADED) : E_FAIL;
+ }
+
+ inline internal::platform::ole32_dll::~ole32_dll()
+@@ -1062,148 +1052,174 @@
+             opt options /* = opt::none */)
+ {
+ #if _WIN32
+-    std::string filter_list;
+-    std::regex whitespace("  *");
+-    for (size_t i = 0; i + 1 < filters.size(); i += 2)
+-    {
+-        filter_list += filters[i] + '\0';
+-        filter_list += std::regex_replace(filters[i + 1], whitespace, ";") + '\0';
+-    }
+-    filter_list += '\0';
+-
+-    m_async->start_func([this, in_type, title, default_path, filter_list,
+-                         options](int *exit_code) -> std::string
+-    {
+-        (void)exit_code;
+-        m_wtitle = internal::str2wstr(title);
+-        m_wdefault_path = internal::str2wstr(default_path);
+-        auto wfilter_list = internal::str2wstr(filter_list);
+-
+-        // Initialise COM. This is required for the new folder selection window,
+-        // (see https://github.com/samhocevar/portable-file-dialogs/pull/21)
+-        // and to avoid random crashes with GetOpenFileNameW() (see
+-        // https://github.com/samhocevar/portable-file-dialogs/issues/51)
++#if PFD_HAS_IFILEDIALOG
++    m_async->start_func([this, in_type, title, default_path, filters, options](int *) -> std::string
++    {
+         ole32_dll ole32;
+-
+-        // Folder selection uses a different method
++        if (!ole32.is_initialized())
++            return "";
++
++        dll::proc<HRESULT WINAPI (REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID *)>
++            create_dialog(ole32, "CoCreateInstance");
++        dll::proc<void WINAPI (LPVOID)> free_memory(ole32, "CoTaskMemFree");
++        if (!create_dialog || !free_memory)
++            return "";
++
++        std::vector<std::wstring> filter_text;
++        std::vector<COMDLG_FILTERSPEC> filter_specs;
++        auto release = [](IUnknown *object) { object->Release(); };
++        IFileDialog *raw_dialog = nullptr;
++        const auto &dialog_class = in_type == type::save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog;
++        if (FAILED(create_dialog(dialog_class, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&raw_dialog))))
++            return "";
++        std::unique_ptr<IFileDialog, decltype(release)> dialog(raw_dialog, release);
++
++        FILEOPENDIALOGOPTIONS dialog_options{};
++        if (FAILED(dialog->GetOptions(&dialog_options)))
++            return "";
++        dialog_options |= FOS_NOCHANGEDIR | FOS_FORCEFILESYSTEM;
+         if (in_type == type::folder)
+-        {
+-#if PFD_HAS_IFILEDIALOG
+-            if (flags(flag::is_vista))
++            dialog_options |= FOS_PICKFOLDERS;
++        else if (in_type == type::open)
++        {
++            // File open requires an existing parent directory.
++            dialog_options &= ~FOS_FILEMUSTEXIST;
++            dialog_options |= FOS_PATHMUSTEXIST;
++            if (options & opt::multiselect)
++                dialog_options |= FOS_ALLOWMULTISELECT;
++        }
++        else
++        {
++            dialog_options &= ~(FOS_NOREADONLYRETURN | FOS_PATHMUSTEXIST);
++            if (options & opt::force_overwrite)
++                dialog_options &= ~FOS_OVERWRITEPROMPT;
++            else
++                dialog_options |= FOS_OVERWRITEPROMPT;
++        }
++        // Every chooser requires the no-change-directory option before it can be shown.
++        if (FAILED(dialog->SetOptions(dialog_options)) ||
++            FAILED(dialog->SetTitle(internal::str2wstr(title).c_str())))
++            return "";
++
++        if (in_type != type::folder && filters.size() >= 2)
++        {
++            filter_text.reserve(filters.size());
++            filter_specs.reserve(filters.size() / 2);
++            const std::regex whitespace("  *");
++            for (size_t i = 0; i + 1 < filters.size(); i += 2)
+             {
+-                // On Vista and higher we should be able to use IFileDialog for folder selection
+-                IFileDialog *ifd;
+-                HRESULT hr = dll::proc<HRESULT WINAPI (REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID *)>(ole32, "CoCreateInstance")
+-                                 (CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&ifd));
+-
+-                // In case CoCreateInstance fails (which it should not), try legacy approach
+-                if (SUCCEEDED(hr))
+-                    return select_folder_vista(ifd, options & opt::force_path);
++                filter_text.push_back(internal::str2wstr(filters[i]));
++                filter_text.push_back(internal::str2wstr(std::regex_replace(filters[i + 1], whitespace, ";")));
++                filter_specs.push_back({filter_text[i].c_str(), filter_text[i + 1].c_str()});
+             }
+-#endif
+-
+-            BROWSEINFOW bi;
+-            memset(&bi, 0, sizeof(bi));
+-
+-            bi.lpfn = &bffcallback;
+-            bi.lParam = (LPARAM)this;
+-
+-            if (flags(flag::is_vista))
+-            {
+-                if (ole32.is_initialized())
+-                    bi.ulFlags |= BIF_NEWDIALOGSTYLE;
+-                bi.ulFlags |= BIF_EDITBOX;
+-                bi.ulFlags |= BIF_STATUSTEXT;
+-            }
+-
+-            auto *list = SHBrowseForFolderW(&bi);
+-            std::string ret;
+-            if (list)
+-            {
+-                auto buffer = new wchar_t[MAX_PATH];
+-                SHGetPathFromIDListW(list, buffer);
+-                dll::proc<void WINAPI (LPVOID)>(ole32, "CoTaskMemFree")(list);
+-                ret = internal::wstr2str(buffer);
+-                delete[] buffer;
+-            }
+-            return ret;
+-        }
+-
+-        OPENFILENAMEW ofn;
+-        memset(&ofn, 0, sizeof(ofn));
+-        ofn.lStructSize = sizeof(OPENFILENAMEW);
+-        ofn.hwndOwner = GetActiveWindow();
+-
+-        ofn.lpstrFilter = wfilter_list.c_str();
+-
+-        auto woutput = std::wstring(MAX_PATH * 256, L'\0');
+-        ofn.lpstrFile = (LPWSTR)woutput.data();
+-        ofn.nMaxFile = (DWORD)woutput.size();
+-        if (!m_wdefault_path.empty())
+-        {
+-            // If a directory was provided, use it as the initial directory. If
+-            // a valid path was provided, use it as the initial file. Otherwise,
+-            // let the Windows API decide.
+-            auto path_attr = GetFileAttributesW(m_wdefault_path.c_str());
+-            if (path_attr != INVALID_FILE_ATTRIBUTES && (path_attr & FILE_ATTRIBUTE_DIRECTORY))
+-                ofn.lpstrInitialDir = m_wdefault_path.c_str();
+-            else if (m_wdefault_path.size() <= woutput.size())
+-                //second argument is size of buffer, not length of string
+-                StringCchCopyW(ofn.lpstrFile, MAX_PATH*256+1, m_wdefault_path.c_str());
++            if (FAILED(dialog->SetFileTypes(static_cast<UINT>(filter_specs.size()), filter_specs.data())) ||
++                FAILED(dialog->SetFileTypeIndex(1)))
++                return "";
++        }
++
++        if (!default_path.empty())
++        {
++            const auto initial_path = internal::str2wstr(default_path);
++            const auto attributes = GetFileAttributesW(initial_path.c_str());
++            std::wstring initial_folder, initial_file;
++            bool force_folder = in_type != type::folder || (options & opt::force_path);
++            if (in_type == type::folder ||
++                (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)))
++                initial_folder = initial_path;
+             else
+             {
+-                ofn.lpstrFileTitle = (LPWSTR)m_wdefault_path.data();
+-                ofn.nMaxFileTitle = (DWORD)m_wdefault_path.size();
++                const auto separator = initial_path.find_last_of(L"\\/");
++                if (separator != std::wstring::npos)
++                {
++                    initial_folder = initial_path.substr(0, separator + 1);
++                    initial_file = initial_path.substr(separator + 1);
++                    force_folder = true;
++                }
++                else
++                    initial_file = initial_path;
+             }
+-        }
+-        ofn.lpstrTitle = m_wtitle.c_str();
+-        ofn.Flags = OFN_NOCHANGEDIR | OFN_EXPLORER;
+-
+-        dll comdlg32("comdlg32.dll");
+-
+-        // Apply new visual style (required for windows XP)
+-        new_style_context ctx;
+-
+-        if (in_type == type::save)
+-        {
+-            if (!(options & opt::force_overwrite))
+-                ofn.Flags |= OFN_OVERWRITEPROMPT;
+-
+-            dll::proc<BOOL WINAPI (LPOPENFILENAMEW)> get_save_file_name(comdlg32, "GetSaveFileNameW");
+-            if (get_save_file_name(&ofn) == 0)
++
++            bool folder_set = false;
++            if (!initial_folder.empty())
++            {
++                dll shell32("shell32.dll");
++                dll::proc<HRESULT WINAPI (PCWSTR, IBindCtx*, REFIID, void**)>
++                    create_item(shell32, "SHCreateItemFromParsingName");
++                const auto size = GetFullPathNameW(initial_folder.c_str(), 0, nullptr, nullptr);
++                if (create_item && size)
++                {
++                    std::wstring full_folder(size, L'\0');
++                    const auto length = GetFullPathNameW(initial_folder.c_str(), size, &full_folder[0], nullptr);
++                    IShellItem *raw_folder = nullptr;
++                    if (length && length < size &&
++                        SUCCEEDED(create_item(full_folder.c_str(), nullptr, IID_PPV_ARGS(&raw_folder))))
++                    {
++                        std::unique_ptr<IShellItem, decltype(release)> folder(raw_folder, release);
++                        folder_set = SUCCEEDED(force_folder ? dialog->SetFolder(folder.get())
++                                                            : dialog->SetDefaultFolder(folder.get()));
++                    }
++                }
++            }
++            if (!initial_file.empty())
++                dialog->SetFileName(folder_set ? initial_file.c_str() : initial_path.c_str());
++        }
++
++        // Cancel and failures both produce an empty result without starting another dialog.
++        if (FAILED(dialog->Show(GetActiveWindow())))
++            return "";
++
++        auto free_name = [free_memory](wchar_t *name) { free_memory(name); };
++        auto item_path = [release, free_name](IShellItem *raw_item) -> std::string
++        {
++            std::unique_ptr<IShellItem, decltype(release)> item(raw_item, release);
++            wchar_t *raw_name = nullptr;
++            if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw_name)))
+                 return "";
+-            return internal::wstr2str(woutput.c_str());
+-        }
+-        else
+-        {
+-            if (options & opt::multiselect)
+-                ofn.Flags |= OFN_ALLOWMULTISELECT;
+-            ofn.Flags |= OFN_PATHMUSTEXIST;
+-
+-            dll::proc<BOOL WINAPI (LPOPENFILENAMEW)> get_open_file_name(comdlg32, "GetOpenFileNameW");
+-            if (get_open_file_name(&ofn) == 0)
++            std::unique_ptr<wchar_t, decltype(free_name)> name(raw_name, free_name);
++            return name ? internal::wstr2str(name.get()) : std::string{};
++        };
++
++        if (in_type != type::open)
++        {
++            IShellItem *item = nullptr;
++            return SUCCEEDED(dialog->GetResult(&item)) ? item_path(item) : "";
++        }
++
++        IFileOpenDialog *raw_open_dialog = nullptr;
++        if (FAILED(dialog->QueryInterface(IID_PPV_ARGS(&raw_open_dialog))))
++            return "";
++        std::unique_ptr<IFileOpenDialog, decltype(release)> open_dialog(raw_open_dialog, release);
++        IShellItemArray *raw_items = nullptr;
++        if (FAILED(open_dialog->GetResults(&raw_items)))
++            return "";
++        std::unique_ptr<IShellItemArray, decltype(release)> items(raw_items, release);
++        DWORD count = 0;
++        if (FAILED(items->GetCount(&count)))
++            return "";
++
++        std::vector<std::string> paths;
++        paths.reserve(count);
++        for (DWORD i = 0; i < count; ++i)
++        {
++            IShellItem *item = nullptr;
++            if (FAILED(items->GetItemAt(i, &item)))
+                 return "";
+-        }
+-
+-        std::string prefix;
+-        for (wchar_t const *p = woutput.c_str(); *p; )
+-        {
+-            auto filename = internal::wstr2str(p);
+-            p += wcslen(p);
+-            // In multiselect mode, we advance p one wchar further and
+-            // check for another filename. If there is one and the
+-            // prefix is empty, it means we just read the prefix.
+-            if ((options & opt::multiselect) && *++p && prefix.empty())
+-            {
+-                prefix = filename + "/";
+-                continue;
+-            }
+-
+-            m_vector_result.push_back(prefix + filename);
+-        }
+-
++            auto path = item_path(item);
++            if (path.empty())
++                return "";
++            paths.push_back(std::move(path));
++        }
++        m_vector_result = std::move(paths);
+         return "";
+     });
++#else
++    // Without IFileDialog there is no chooser that can guarantee the working directory is preserved.
++    (void)in_type;
++    (void)title;
++    (void)default_path;
++    (void)filters;
++    (void)options;
++#endif
+ #elif __EMSCRIPTEN__
+     // FIXME: do something
+     (void)in_type;
+@@ -1298,12 +1314,17 @@
      {
          command.push_back("--file-selection");
--
+
 -        // If the default path is a directory, make sure it ends with "/" otherwise zenity will
 -        // open the file dialog in the parent directory.
 -        auto filename_arg = "--filename=" + default_path;
 -        if (in_type != type::folder && !ends_with(default_path, "/") && internal::is_directory(default_path))
 -            filename_arg += "/";
 -        command.push_back(filename_arg);
--
-+
 +        // An empty --filename makes Zenity fall back to the process working directory.
 +        // Omit it so the native file chooser can use its usual recent/default location.
 +        if (!default_path.empty())
@@ -34,6 +365,103 @@ diff --git a/portable-file-dialogs.h b/portable-file-dialogs.h
 +                filename_arg += "/";
 +            command.push_back(filename_arg);
 +        }
-+
+
          command.push_back("--title");
          command.push_back(title);
+@@ -1390,96 +1411,5 @@
+     return ret;
+ #endif
+ }
+-
+-#if _WIN32
+-// Use a static function to pass as BFFCALLBACK for legacy folder select
+-inline int CALLBACK internal::file_dialog::bffcallback(HWND hwnd, UINT uMsg,
+-                                                       LPARAM, LPARAM pData)
+-{
+-    auto inst = (file_dialog *)pData;
+-    switch (uMsg)
+-    {
+-        case BFFM_INITIALIZED:
+-            SendMessage(hwnd, BFFM_SETSELECTIONW, TRUE, (LPARAM)inst->m_wdefault_path.c_str());
+-            break;
+-    }
+-    return 0;
+-}
+-
+-#if PFD_HAS_IFILEDIALOG
+-inline std::string internal::file_dialog::select_folder_vista(IFileDialog *ifd, bool force_path)
+-{
+-    std::string result;
+-
+-    IShellItem *folder;
+-
+-    // Load library at runtime so app doesn't link it at load time (which will fail on windows XP)
+-    dll shell32("shell32.dll");
+-    dll::proc<HRESULT WINAPI (PCWSTR, IBindCtx*, REFIID, void**)>
+-        create_item(shell32, "SHCreateItemFromParsingName");
+-
+-    if (!create_item)
+-        return "";
+-
+-    auto hr = create_item(m_wdefault_path.c_str(),
+-                          nullptr,
+-                          IID_PPV_ARGS(&folder));
+-
+-    // Set default folder if found. This only sets the default folder. If
+-    // Windows has any info about the most recently selected folder, it
+-    // will display it instead. Generally, calling SetFolder() to set the
+-    // current directory “is not a good or expected user experience and
+-    // should therefore be avoided”:
+-    // https://docs.microsoft.com/windows/win32/api/shobjidl_core/nf-shobjidl_core-ifiledialog-setfolder
+-    if (SUCCEEDED(hr))
+-    {
+-        if (force_path)
+-            ifd->SetFolder(folder);
+-        else
+-            ifd->SetDefaultFolder(folder);
+-        folder->Release();
+-    }
+-
+-    // Set the dialog title and option to select folders
+-    ifd->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+-    ifd->SetTitle(m_wtitle.c_str());
+-
+-    hr = ifd->Show(GetActiveWindow());
+-    if (SUCCEEDED(hr))
+-    {
+-        IShellItem* item;
+-        hr = ifd->GetResult(&item);
+-        if (SUCCEEDED(hr))
+-        {
+-            wchar_t* wname = nullptr;
+-            // This is unlikely to fail because we use FOS_FORCEFILESYSTEM, but try
+-            // to output a debug message just in case.
+-            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &wname)))
+-            {
+-                result = internal::wstr2str(std::wstring(wname));
+-                dll::proc<void WINAPI (LPVOID)>(ole32_dll(), "CoTaskMemFree")(wname);
+-            }
+-            else
+-            {
+-                if (SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY, &wname)))
+-                {
+-                    auto name = internal::wstr2str(std::wstring(wname));
+-                    dll::proc<void WINAPI (LPVOID)>(ole32_dll(), "CoTaskMemFree")(wname);
+-                    std::cerr << "pfd: failed to get path for " << name << std::endl;
+-                }
+-                else
+-                    std::cerr << "pfd: item of unknown type selected" << std::endl;
+-            }
+-
+-            item->Release();
+-        }
+-    }
+-
+-    ifd->Release();
+-
+-    return result;
+-}
+-#endif
+-#endif
+
+ // notify implementation

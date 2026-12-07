@@ -17,7 +17,7 @@ int main(int argc, char**argv) {
     CommandLine::init(argc, argv);
 
     // Register custom data paths
-    file::DataLocation::register_path("app", [](const sprite::Map&, file::Path input) {
+    file::DataLocation::register_path("app", [](const Configuration&, file::Path input) {
         if(input.is_absolute())
             return input;
         return CommandLine::instance().wd() / input;

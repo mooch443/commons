@@ -32,7 +32,7 @@ DataLocation* DataLocation::instance_if_set() noexcept {
     return _instance;
 }
 
-DataLocation* DataLocation::instance() {
+DataLocation* DataLocation::instance_or_throw() {
     DataLocation* result;
     {
         auto guard = LOGGED_LOCK(instance_mutex());
@@ -44,16 +44,34 @@ DataLocation* DataLocation::instance() {
 }
 
 void DataLocation::unregister_locations() {
-    auto ptr = DataLocation::instance();
+    auto ptr = DataLocation::instance_or_throw();
     std::lock_guard<std::mutex> guard(ptr->location_mutex);
     ptr->location_funcs.clear();
+    ptr->array_funcs.clear();
 }
 
-void DataLocation::register_path(std::string purpose, std::function<file::Path (const sprite::Map&, file::Path)> fn)
+void DataLocation::register_paths(std::string purpose, DataLocation::ArrayResolver&& fn)
 {
     purpose = utils::trim(utils::lowercase(purpose));
     
-    auto ptr = DataLocation::instance();
+    auto ptr = DataLocation::instance_or_throw();
+    std::lock_guard<std::mutex> guard(ptr->location_mutex);
+    if(ptr->array_funcs.find(purpose) != ptr->array_funcs.end()) {
+        throw U_EXCEPTION("Purpose ",purpose," already found in map with keys ",extract_keys(ptr->location_funcs),". Cannot register twice.");
+    }
+
+#ifndef NDEBUG
+    if(not READ_SETTING_WITH_DEFAULT(quiet, false))
+        Print("Registering array purpose ", purpose);
+#endif
+    ptr->array_funcs.insert({purpose, std::move(fn)});
+}
+
+void DataLocation::register_path(std::string purpose, Resolver&& fn)
+{
+    purpose = utils::trim(utils::lowercase(purpose));
+
+    auto ptr = DataLocation::instance_or_throw();
     std::lock_guard<std::mutex> guard(ptr->location_mutex);
     if(ptr->location_funcs.find(purpose) != ptr->location_funcs.end()) {
         throw U_EXCEPTION("Purpose ",purpose," already found in map with keys ",extract_keys(ptr->location_funcs),". Cannot register twice.");
@@ -66,11 +84,11 @@ void DataLocation::register_path(std::string purpose, std::function<file::Path (
     ptr->location_funcs.insert({purpose, fn});
 }
 
-void DataLocation::replace_path(std::string purpose, std::function<file::Path (const sprite::Map&, file::Path)> fn)
+void DataLocation::replace_path(std::string purpose, Resolver&& fn)
 {
     purpose = utils::trim(utils::lowercase(purpose));
 
-    auto ptr = DataLocation::instance();
+    auto ptr = DataLocation::instance_or_throw();
     std::lock_guard<std::mutex> guard(ptr->location_mutex);
     auto it = ptr->location_funcs.find(purpose);
     if(it != ptr->location_funcs.end())
@@ -79,12 +97,12 @@ void DataLocation::replace_path(std::string purpose, std::function<file::Path (c
 #ifndef NDEBUG
     //Print("Replacing purpose ", purpose);
 #endif
-    ptr->location_funcs.insert({purpose, fn});
+    ptr->location_funcs.insert({purpose, std::move(fn)});
 }
 
 // Copy the resolver under the registry lock so callers can invoke it after releasing the lock.
 DataLocation::Resolver DataLocation::lookup(const std::string& purpose) {
-    auto ptr = instance();
+    auto ptr = instance_or_throw();
     std::lock_guard<std::mutex> guard(ptr->location_mutex);
     const auto it = ptr->location_funcs.find(utils::trim(utils::lowercase(purpose)));
     if(it == ptr->location_funcs.end()) {
@@ -96,19 +114,44 @@ DataLocation::Resolver DataLocation::lookup(const std::string& purpose) {
     return it->second;
 }
 
-file::Path DataLocation::parse(const std::string& purpose, file::Path path, const sprite::Map* settings) {
+std::optional<DataLocation::ArrayResolver> DataLocation::array_lookup(const std::string& purpose) {
+    auto ptr = instance_if_set();
+    if(not ptr)
+        return std::nullopt;
+
+    std::lock_guard guard{ptr->location_mutex};
+    const auto it = ptr->array_funcs.find(utils::trim(utils::lowercase(purpose)));
+    if(it == ptr->array_funcs.end()) {
+        return std::nullopt;
+    }
+    if(not it->second)
+        return std::nullopt;
+    return it->second;
+}
+
+file::Path DataLocation::parse(const std::string& purpose, file::Path path, const Configuration* settings) {
     const auto resolve = lookup(purpose);
     if(not resolve)
         return path;
     if(settings)
         return resolve(*settings, path);
     return GlobalSettings::read([&](const Configuration& config) {
-        return resolve(config.values, path);
+        return resolve(config, path);
     });
 }
 
 // Resolve each source match against the launch directory using the same settings map.
-PathArray DataLocation::parse_files(const std::string& purpose, const PathArray& source, const sprite::Map* settings) {
+PathArray DataLocation::parse_files(const std::string& purpose, const PathArray& source, const Configuration* settings) {
+    const auto array_fn = array_lookup(purpose);
+    if(array_fn) {
+        if(settings) {
+            return array_fn.value()(*settings, source);
+        }
+        return GlobalSettings::read([&](const Configuration& config) {
+            return array_fn.value()(config, source);
+        });
+    }
+
     const auto base = file::from_launch_dir();
     std::optional<PathArray> matches;
     const auto& expanded = source.needs_resolving() ? matches.emplace(source.resolved_at(base)) : source;
@@ -116,11 +159,12 @@ PathArray DataLocation::parse_files(const std::string& purpose, const PathArray&
         return expanded;
 
     const auto resolve = lookup(purpose);
-    const auto apply = [&](const sprite::Map& map) {
+    const auto apply = [&](const Configuration& map) {
         std::vector<Path> paths;
         paths.reserve(expanded.size());
         for(const auto& path : expanded) {
-            auto absolute = path.is_absolute() ? path : base / path;
+            const auto joined = path.is_absolute() ? path : base / path;
+            const auto absolute = joined.lexically_normal().value_or(joined);
             paths.push_back(resolve ? resolve(map, absolute) : absolute);
         }
         return PathArray::from_files(std::move(paths));
@@ -128,16 +172,28 @@ PathArray DataLocation::parse_files(const std::string& purpose, const PathArray&
     if(settings)
         return apply(*settings);
     return GlobalSettings::read([&](const Configuration& config) {
-        return apply(config.values);
+        return apply(config);
     });
 }
 
 bool DataLocation::is_registered(std::string purpose) {
     purpose = utils::trim(utils::lowercase(purpose));
 
-    auto ptr = DataLocation::instance();
+    auto ptr = DataLocation::instance_if_set();
+    if(not ptr)
+        return false;
     std::lock_guard<std::mutex> guard(ptr->location_mutex);
     return ptr->location_funcs.contains(purpose);
+}
+
+bool DataLocation::is_registered_for_arrays(std::string purpose) {
+    purpose = utils::trim(utils::lowercase(purpose));
+
+    auto ptr = DataLocation::instance_if_set();
+    if(not ptr)
+        return false;
+    std::lock_guard<std::mutex> guard(ptr->location_mutex);
+    return ptr->array_funcs.contains(purpose);
 }
 
 }

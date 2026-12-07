@@ -30,7 +30,7 @@ private:
     using Paths_t = std::vector<file::Path>;
     using Source_t = std::string;
     
-    std::variant<Source_t, Paths_t> _paths; ///< Member to store the list of file paths
+    std::variant<Source_t, Paths_t> _paths = Paths_t{}; ///< Member to store the list of file paths
 
     FS fs; // Object to interact with the filesystem
 
@@ -83,7 +83,8 @@ public:
         result = parse_path(source, matched_patterns, to_be_resolved, deferredFileChecks, has_to_be_filtered);
         
         const auto lookup = [&base](const file::Path& path) {
-            return path.is_absolute() ? path : base / path;
+            const auto joined = path.is_absolute() ? path : base / path;
+            return joined.lexically_normal().value_or(joined);
         };
 #ifdef COMMON_DEBUG_PATH_RESOLVE
         Print("ensure_loaded_static() called");
@@ -128,7 +129,7 @@ public:
 #endif
                 const file::Path expression(path);
                 const auto parent_path = expression.remove_filename();
-                auto directory = expression.is_absolute() ? parent_path : base / parent_path;
+                auto directory = lookup(parent_path);
                 if(directory.empty())
                     directory = ".";
                 if (not fs.is_folder(directory))
@@ -245,18 +246,14 @@ public:
             throw InvalidArgumentException("Cannot instantiate with an unresolved PathArray: ", sv);
         }
         
-        auto decoded = Meta::fromStr<std::string>(sv);
-        
         // Check if input is an array of paths
         // If it is, it must already be expanded, so we can translate directly.
-        if (decoded.size() > 1
-            && decoded.front() == '['
-            && decoded.back() == ']')
+        if(sv.size() > 1 && sv.front() == '[' && sv.back() == ']')
         {
 #ifdef COMMON_DEBUG_PATH_RESOLVE
             Print("Input appears to be a JSON-like array of paths.");
 #endif
-            std::vector<std::string> temp_paths = Meta::fromStr<std::vector<std::string>>(decoded);
+            std::vector<std::string> temp_paths = Meta::fromStr<std::vector<std::string>>(sv);
             _PathArray result;
             result._paths = Paths_t{};
             auto& paths = std::get<Paths_t>(result._paths);
@@ -265,22 +262,24 @@ public:
                     paths.emplace_back(path_str);
             }
             return result;
-            
-        } else if(sv.size() > 1
-                  && sv.front() == sv.back()
-                  && is_in(sv.front(), '"', '\''))
-        {
-            /// we are dealing with a single string. deserialize it and see if we need to resolve it:
-            _PathArray result;
-            result._paths = Source_t{Meta::fromStr<std::string>(sv)};
-            return result;
-            
-        } else {
-            _PathArray result;
-            /// same but without quotes:
-            result._paths = Source_t{decoded};
-            return result;
         }
+
+        auto decoded = Meta::fromStr<std::string>(sv);
+        if(sv.size() > 1 && sv.front() == sv.back() && is_in(sv.front(), '"', '\'')) {
+            // A string may hold a serialized list of files or a filename containing brackets.
+            const auto text = utils::trim(std::string_view(decoded));
+            Paths_t paths;
+            if(text.starts_with('[') && not glz::read<glz::opts_validate{}>(paths, text))
+                return from_files(std::move(paths));
+        }
+        return from_expression(std::move(decoded));
+    }
+
+    /// Stores decoded scalar source text, preserving any quotes or brackets in the path itself.
+    static _PathArray from_expression(std::string source) {
+        _PathArray result;
+        result._paths = std::move(source);
+        return result;
     }
     
     /// pretty much explicitly an already resolved list
@@ -689,6 +688,10 @@ template<cmn::StringLike Str>
 
 std::string find_basename(const file::PathArray& pathArray);
 std::optional<file::Path> find_parent(const file::PathArray& pathArray);
+
+#ifdef USE_STD_FILESYSTEM
+[[nodiscard]] std::optional<file::PathArray> lexically_relative(const file::PathArray&, const file::Path& base, uint8_t max_levels = 0);
+#endif
 
 /// Builds a comparison key from a filename, independent of its directory,
 /// punctuation, case, and file encoding suffix.

@@ -1,4 +1,5 @@
 #include "Path.h"
+#include "detail/WindowsPath.h"
 #include <cstdlib>
 #if WIN32 && !defined(__EMSCRIPTEN__)
 #include <direct.h>
@@ -19,23 +20,6 @@
 
 #include <errno.h>
 
-#ifdef __APPLE__
-#include <Availability.h>
-
-#ifdef __MAC_OS_X_VERSION_MAX_ALLOWED
-#if __MAC_OS_X_VERSION_MAX_ALLOWED < 101500
-#undef __cpp_lib_filesystem
-#endif
-#endif
-#endif
-
-#if __cplusplus >= 201703L && defined(__has_include) && __has_include(<filesystem>)
-#include <filesystem>
-#define USE_STD_FILESYSTEM
-#elif defined(__cpp_lib_filesystem)
-#undef __cpp_lib_filesystem
-#endif
-
 #include <sys/stat.h>
 
 #if defined(__EMSCRIPTEN__)
@@ -46,22 +30,80 @@
 #endif
 
 namespace cmn::file {
+namespace {
+
+bool has_windows_drive_prefix(std::string_view path) noexcept {
+    return path.size() >= 2 && path[1] == ':'
+        && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'));
+}
+
+#ifdef USE_STD_FILESYSTEM
+/**
+ * @brief Computes a relative path that can be joined to the original base to recover the target.
+ *
+ * A `..` in the base can invalidate a common prefix. For example, the lexical
+ * path from `/work/scratch/../project` to `/work/scratch/raw.mov` can be
+ * `raw.mov`. Joining it to the base gives `/work/project/raw.mov`.
+ * Compare the lexically normalized result of the join with the normalized
+ * target. This checks path components without accessing the filesystem.
+ *
+ * @return The relative spelling if it passes this check, or an empty path if
+ * no relative spelling was produced or it would resolve to a different target.
+ */
+fs::path checked_lexically_relative(const fs::path& path, const fs::path& base) {
+    const auto relative = path.lexically_relative(base);
+    if(not relative.empty()
+       && Path((base / relative).lexically_normal().string()) == Path(path.lexically_normal().string()))
+    {
+        return relative;
+    }
+    return {};
+}
+
+std::string_view windows_volume(std::string_view path) {
+    if(has_windows_drive_prefix(path)) {
+        if(path.size() >= 3 && path[2] == OS_SEP)
+            return path.substr(0, 2);
+        return {};
+    }
+
+    if(path.size() < 3 || path[0] != OS_SEP || path[1] != OS_SEP)
+        return {};
+
+    const auto server_end = path.find(OS_SEP, 2);
+    if(server_end == std::string_view::npos || server_end == 2
+       || is_in(path.substr(2, server_end - 2), ".", "..", "?"))
+    {
+        return {};
+    }
+
+    const auto share_start = server_end + 1;
+    const auto share_end = path.find(OS_SEP, share_start);
+    const auto share = path.substr(share_start, share_end - share_start);
+    if(share.empty() || is_in(share, ".", ".."))
+        return {};
+
+    return path.substr(0, share_end);
+}
+#endif
+
+}
+
 #ifdef USE_STD_FILESYSTEM
 Path Path::absolute() const {
-    if(_stat_cache.absolute.has_value() && not _stat_cache.too_old()) {
+    if(_stat_cache.absolute.has_value()
+       && not _stat_cache.too_old())
+    {
         return _stat_cache.absolute.value();
     }
     
-    std::filesystem::path path(_str);
-    path = std::filesystem::absolute(path).string();
-    _stat_cache.absolute = path.string();
+    _stat_cache.absolute = fs::absolute(fs::path(*this)).string();
     _stat_cache.update();
     return _stat_cache.absolute.value();
 }
 std::optional<Path> Path::canonical() const {
     try {
-        std::filesystem::path path(_str);
-        return Path(std::filesystem::weakly_canonical(path).string());
+        return Path(fs::weakly_canonical(fs::path(*this)).string());
     } catch(const std::exception& ex) {
 #ifndef NDEBUG
         FormatExcept("Cannot turn ", *this, " into canonical form: ", ex.what());
@@ -175,9 +217,14 @@ std::optional<Path> Path::canonical() const {
     {
         for (size_t i = 0, N = _str.length(); i < N; ++i) {
             if(i + 1 == N) {
-                // remove trailing slashes
+                // Keep the separator that distinguishes a drive root from a drive-relative path.
                 while(N > 1 && (_str.back() == OS_SEP || _str.back() == NOT_OS_SEP))
                 {
+                    if(N == 3 && has_windows_drive_prefix(_str)) {
+                        _str.back() = OS_SEP;
+                        _stat_cache._lastSepPos = 2;
+                        break;
+                    }
                     _str.pop_back();
                     --N;
                 }
@@ -223,7 +270,55 @@ std::optional<Path> Path::canonical() const {
         
         return _str;
     }
+
+#if defined(USE_STD_FILESYSTEM)
+fs::path detail::windows_lexically_relative(const Path& path, const Path& base) {
+    const auto volume = windows_volume(path.str());
+    const auto base_volume = windows_volume(base.str());
+    if(volume != base_volume
+       && not (has_windows_drive_prefix(volume) && has_windows_drive_prefix(base_volume)
+               && utils::lowercase_char(volume.front()) == utils::lowercase_char(base_volume.front())))
+    {
+        return {};
+    }
+
+    if(not volume.empty()) {
+        // A UNC volume includes the share as well as the server. Compare only the paths inside that volume.
+        const auto path_in_volume = [size = volume.size()](std::string_view value) {
+            const auto suffix = value.find_first_not_of(OS_SEP, size);
+            const auto root = fs::path("/");
+            return suffix == std::string_view::npos ? root : root / fs::path(value.substr(suffix));
+        };
+        return checked_lexically_relative(path_in_volume(path.str()), path_in_volume(base.str()));
+    }
+
+    if(path.str().starts_with(OS_SEP) || base.str().starts_with(OS_SEP)
+       || has_windows_drive_prefix(path.str()) || has_windows_drive_prefix(base.str()))
+    {
+        return {};
+    }
+    return checked_lexically_relative(fs::path(path), fs::path(base));
+}
+
+std::optional<Path> Path::lexically_relative(const Path &other) const {
+    if(empty() || other.empty())
+        return std::nullopt;
+
+    const auto p = OS_SEP == '\\'
+        ? detail::windows_lexically_relative(*this, other)
+        : checked_lexically_relative(fs::path(*this), fs::path(other));
+    if(p.empty()) {
+        return std::nullopt;
+    }
+
+    return Path{ p.string() };
+}
+#endif
     
+std::vector<std::string> Path::split() const {
+    return utils::split(str(), OS_SEP);
+}
+
     std::pair<Path, Path> Path::split(size_t position) const
     {
         size_t before_len = 0, count = 0;

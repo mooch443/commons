@@ -4,6 +4,7 @@
 #include <commons.pc.h>
 #include <misc/SpriteMap.h>
 #include <misc/Deprecations.h>
+#include <misc/Path.h>
 
 #ifdef _WIN32
 #undef max
@@ -149,6 +150,7 @@ protected:
         user_access_map_t access;
         std::unordered_map<std::string, std::function<std::string(std::optional<uint8_t>)>, MultiStringHash, MultiStringEqual> doc_generators;
         
+        std::optional<file::Path> opened_pv;
         ParameterHistory history;
         
         std::optional<std::set<std::string>> undo();
@@ -200,6 +202,9 @@ protected:
         }
         auto def(cmn::StringLike auto&& name) const {
             return defaults.at(name);
+        }
+        auto value_with_default(cmn::StringLike auto&& name, auto&& d) const {
+            return values.value_with_default(std::forward<decltype(name)>(name), std::forward<decltype(d)>(d));
         }
     };
     
@@ -335,7 +340,6 @@ protected:
             Configuration config;
             sprite::Map current_defaults, current_defaults_with_config;
             std::unique_ptr<CommandLine> command_line;
-
             MutableSnapshot() = default;
             explicit MutableSnapshot(const Configuration&);
             void apply(const ExtendableVector& = {}) const;

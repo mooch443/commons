@@ -130,4 +130,70 @@ std::string find_basename(const file::PathArray& pathArray) {
     return "mixed_files";  // Default case
 }
 
+#ifdef USE_STD_FILESYSTEM
+std::optional<file::PathArray> lexically_relative(
+      const file::PathArray& array,
+      const file::Path& base,
+      uint8_t max_levels)
+{
+    auto count_levels = [](const file::Path& path) ->size_t {
+        if(path.empty())
+            return 0;
+        if(path.is_absolute())
+            throw InvalidArgumentException("Cannot identify relative levels inside an absolute path: ", path);
+        auto components = path.split();
+        size_t count = 0;
+        for(auto &c : components) {
+            if(c == "..") {
+                ++count;
+            }
+        }
+        return count;
+    };
+
+    if(array.needs_resolving()) {
+        /// we are still in pattern territory
+        auto sv = *array.expression();
+        if(sv.empty()) {
+            return std::nullopt;
+        }
+        auto path = file::Path(sv).lexically_relative(base);
+        if(not path) {
+            /// cannot resolve relative path from this...
+            return std::nullopt;
+        }
+
+        if(max_levels > 0
+           && count_levels(*path) > max_levels)
+        {
+            return std::nullopt;
+        }
+
+        return file::PathArray::from_expression(path->str());
+    }
+
+    if(array.empty())
+        return std::nullopt;
+
+    std::vector<file::Path> paths;
+    paths.reserve(array.size());
+
+    for(auto &p : array.get_paths()) {
+        auto r = p.lexically_relative(base);
+        if(not r)
+            return std::nullopt;
+
+        if(max_levels > 0
+           && count_levels(*r) > max_levels)
+        {
+            return std::nullopt;
+        }
+
+        paths.push_back(std::move(*r));
+    }
+
+    return file::PathArray::from_files(paths);
+}
+#endif
+
 }

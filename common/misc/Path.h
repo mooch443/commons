@@ -1,6 +1,24 @@
 #pragma once
 #include <commons.pc.h>
 
+#ifdef __APPLE__
+    #include <Availability.h>
+
+    #ifdef __MAC_OS_X_VERSION_MAX_ALLOWED
+        #if __MAC_OS_X_VERSION_MAX_ALLOWED < 101500
+            #undef __cpp_lib_filesystem
+        #endif
+    #endif
+#endif
+
+#if __cplusplus >= 201703L && defined(__has_include) && __has_include(<filesystem>)
+    #include <filesystem>
+    #define USE_STD_FILESYSTEM
+    namespace fs = std::filesystem;
+#elif defined(__cpp_lib_filesystem)
+    #undef __cpp_lib_filesystem
+#endif
+
 namespace cmn::file {
 template<typename T, typename TIter = decltype(std::begin(std::declval<T>())),
          typename V = decltype(std::end(std::declval<T>()))>
@@ -25,7 +43,7 @@ public:
     //using ManagedFile = std::unique_ptr<FILE, decltype(&fclose)>;
 
 protected:
-    //! The full path without any trailing slashes,
+    //! The full path without trailing slashes except at a filesystem root,
     //  but with file extension and filename
     GETTER(std::string, str);
 
@@ -79,6 +97,20 @@ public:
     [[nodiscard]] bool is_absolute() const noexcept;
     [[nodiscard]] bool empty() const noexcept { return _str.empty(); }
     
+#ifdef USE_STD_FILESYSTEM
+    [[nodiscard]] std::optional<Path> lexically_normal() const {
+        return Path(fs::path(*this).lexically_normal().string());
+    }
+    [[nodiscard]] std::optional<Path> lexically_relative(const Path&) const;
+    explicit operator fs::path() const {
+        return fs::path{str()};
+    }
+#else
+    [[nodiscard]] std::optional<Path> lexically_normal() const {
+        return std::nullopt;
+    }
+#endif
+
     //! Returns the last filename, removes the path
     std::string filename() const;
     
@@ -86,6 +118,7 @@ public:
     [[nodiscard]] Path remove_filename() const;
     
     std::pair<Path, Path> split(size_t position) const;
+    std::vector<std::string> split() const;
     
     //! Checks if the given file exists
     [[nodiscard]] bool exists() const;

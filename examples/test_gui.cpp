@@ -216,7 +216,7 @@ void print_layout_structure(Drawable* layout, int level = 0) {
 int main(int argc, char**argv) {
     CommandLine::init(argc, argv);
     
-    file::DataLocation::register_path("app", [](const sprite::Map&, file::Path input) {
+    file::DataLocation::register_path("app", [](const Configuration&, file::Path input) {
         return input.is_absolute() ? input : CommandLine::instance().wd() / input;
     });
     

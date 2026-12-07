@@ -202,8 +202,10 @@ std::expected<std::vector<CVideo>, std::string> load_cache(const file::PathArray
         return std::vector<CVideo>{};
     std::vector<file::Path> files;
     files.reserve(source.size());
-    for(const auto& path : source)
-        files.push_back(path.empty() || path.is_absolute() ? path : base / path);
+    for(auto& path : source) {
+        const auto joined = path.empty() || path.is_absolute() ? path : base / path;
+        files.push_back(joined.lexically_normal().value_or(joined));
+    }
     std::unique_lock guard(mutex);
     auto it = storage.find(files);
     if(it == storage.end()) {

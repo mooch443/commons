@@ -15,7 +15,7 @@ namespace cmn::gui {
         static sf::Font _font;
         if(!_font_loaded) {
             file::Path path("fonts/Avenir.ttc");
-            if(file::DataLocation::instance_if_set() && file::DataLocation::is_registered("app")) {
+            if(file::DataLocation::is_registered("app")) {
                 path = file::DataLocation::parse("app", path);
                 if(not path.is_regular())
                     path = file::DataLocation::parse("app", "fonts/Quicksand.ttf");

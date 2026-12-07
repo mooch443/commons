@@ -275,7 +275,7 @@ MHD_Result Httpd::local_ahc(struct MHD_Connection * connection,
 }
 
 int Httpd::process_request(struct MHD_Connection *connection, struct MHD_Response **response, const std::string& url, Session * session, const char*upload_data, size_t*upload_data_size, std::string method) {
-    const auto app = file::DataLocation::instance_if_set() && file::DataLocation::is_registered("app")
+    const auto app = file::DataLocation::is_registered("app")
         ? file::DataLocation::parse("app") : file::Path{};
     auto favicon = app / "gfx/icon.ico";
     if(utils::endsWith(url, "/favicon.ico") && not favicon.is_regular())

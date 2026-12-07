@@ -172,7 +172,7 @@ namespace cmn::gui {
 
 #if defined(__EMSCRIPTEN__)
             file::Path path("fonts/Quicksand.ttf");
-            if(file::DataLocation::instance_if_set() && file::DataLocation::is_registered("app"))
+            if(file::DataLocation::is_registered("app"))
                 path = file::DataLocation::parse("app", path);
             font_data = path.retrieve_data();
 #endif
