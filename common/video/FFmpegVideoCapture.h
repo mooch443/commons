@@ -19,6 +19,7 @@ namespace cmn {
 class FfmpegVideoCapture {
     std::unique_ptr<cv::VideoCapture> _capture;
     mutable std::set<std::string_view> _recovered_errors;
+    mutable std::mutex _recovered_errors_mutex;
     std::once_flag skip_message_flag;
     struct VideoTestResults {
         int64_t length{-1};
@@ -31,7 +32,11 @@ public:
     FfmpegVideoCapture(const std::string& filePath);
     ~FfmpegVideoCapture();
 
-    std::set<std::string_view> recovered_errors() const { return _recovered_errors; }
+    static constexpr std::string_view irregular_timestamps = "Irregular video timestamps map successive images to the same frame number.";
+    std::set<std::string_view> recovered_errors() const {
+        std::lock_guard guard(_recovered_errors_mutex);
+        return _recovered_errors;
+    }
     bool is_open() const;
     int64_t length() const;
     Size2 dimensions() const;

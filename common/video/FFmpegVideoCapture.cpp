@@ -230,6 +230,7 @@ retry_codec:
         return false;
     }
     
+    last_seq_received_frame.reset();
     _filePath = filePath;
     
     if(not filePath.empty()) {
@@ -257,8 +258,8 @@ bool FfmpegVideoCapture::is_greyscale() const {
 }
 
 void FfmpegVideoCapture::recovered_error(const std::string_view& str) const {
-    if(not _recovered_errors.contains(str))
-        _recovered_errors.insert(str);
+    std::lock_guard guard(_recovered_errors_mutex);
+    _recovered_errors.insert(str);
 }
 
 int64_t FfmpegVideoCapture::estimated_frame_count() const {
@@ -612,7 +613,9 @@ bool FfmpegVideoCapture::seek_frame(uint32_t frameIndex) {
             // we have received a frame, so lets save it
             if (last_seq_received_frame) {
                 int64_t expected_frame = previous_frame + 1; // Assuming sequential read
-                if (received_frame > expected_frame) {
+                if(frame->best_effort_timestamp != AV_NOPTS_VALUE && received_frame == *last_seq_received_frame) {
+                    recovered_error(irregular_timestamps);
+                } else if (received_frame > expected_frame) {
                     recovered_error("Dropped frames during video decoding.");
                     FormatWarning("Detected dropped frames. Expected frame: ", expected_frame, ", but received: ", received_frame);
                 }
