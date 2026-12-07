@@ -719,20 +719,12 @@ endif()
 #ADD_DEFINITIONS(-DCV_STATIC_ANALYSIS=0)
 
 set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH};${CMAKE_CURRENT_SOURCE_DIR}/src/commons/CMakeModules" )
-if(WIN32)
-    set(dialogs_PATCH_COMMAND "${GIT_EXECUTABLE}" apply --ignore-whitespace "${CMAKE_CURRENT_SOURCE_DIR}/dialogs_patch.diff")
-else()
-    set(dialogs_PATCH_COMMAND /bin/sh -c "patch -N -s -p1 -i \"$1\" || echo 1" dialogs-patch "${CMAKE_CURRENT_SOURCE_DIR}/dialogs_patch.diff")
-endif()
 
 FetchContent_Declare(
     dialogs
     GIT_REPOSITORY https://github.com/mooch443/portable-file-dialogs.git
-    GIT_TAG main
-    GIT_SHALLOW TRUE
+    GIT_TAG 1b2bcc28b6cf78be514905f7932886e62303c347
     GIT_PROGRESS TRUE
-    #GIT_TAG 0.1.0
-    PATCH_COMMAND ${dialogs_PATCH_COMMAND}
     UPDATE_DISCONNECTED 1
 )
 
