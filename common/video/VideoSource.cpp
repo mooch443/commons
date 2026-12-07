@@ -233,7 +233,7 @@ video::File * video::File::open(size_t index, const std::string& basename, const
         return new File(index, basename, ext);
     }
     
-    if (file_exists(complete_name(basename, ext))) {
+    if (file::Path(complete_name(basename, ext)).exists()) {
         return new File(index, basename, ext);
     } //else {
         //throw U_EXCEPTION("Cannot open file '",basename,".",ext,"'.");

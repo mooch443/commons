@@ -4,7 +4,7 @@
 #include <sys/mman.h>
 #endif
 #include <fcntl.h>
-#ifdef __cpp_lib_filesystem
+#ifdef USE_STD_FILESYSTEM
 #include <filesystem>
 namespace fs = std::filesystem;
 #endif
@@ -36,6 +36,8 @@ int memmap(bool create, const file::Path& path, mappedRegion* hReg, uint64_t len
     if (!path.exists())
         return -1;
 
+    const auto native_path = fs::path(path);
+
     auto reg = (mappedRegion)malloc( sizeof( struct mappedRegionS));
     if (NULL == reg) return -3;
     *hReg = reg;
@@ -63,12 +65,12 @@ int memmap(bool create, const file::Path& path, mappedRegion* hReg, uint64_t len
             (pattern == DataFormat::AccessPattern::Sequential
                  ? FILE_FLAG_SEQUENTIAL_SCAN
                  : FILE_FLAG_RANDOM_ACCESS);
-        hFile = CreateFile ( path.c_str(), GENERIC_READ,
+        hFile = CreateFileW(native_path.c_str(), GENERIC_READ,
             FILE_SHARE_READ, &sa, OPEN_EXISTING,
             flagsAndAttributes, NULL);
     }
     else {
-        hFile = CreateFile ( path.c_str(), GENERIC_READ | GENERIC_WRITE,
+        hFile = CreateFileW(native_path.c_str(), GENERIC_READ | GENERIC_WRITE,
             FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_ALWAYS,
             FILE_ATTRIBUTE_NORMAL, NULL);
     }
@@ -446,12 +448,13 @@ uint64_t DataFormat::write_data(uint64_t num_bytes, const char *buffer) {
     
     uint64_t written;
     if((written = std::fwrite(buffer, sizeof(char), num_bytes, f.get())) != num_bytes) {
-#ifdef __cpp_lib_filesystem
+#ifdef USE_STD_FILESYSTEM
 // code only compiled when targeting Mac OS X and not iPhone
 // note use of 1050 instead of __MAC_10_5
 #if !__APPLE__ || (defined(__MAC_OS_X_VERSION_MIN_REQUIRED) && __MAC_OS_X_VERSION_MIN_REQUIRED >= 101500)
         try {
-            fs::space_info space = fs::space(_filename.remove_filename().str());
+            const auto directory = _filename.remove_filename();
+            fs::space_info space = fs::space(fs::path(directory.empty() ? file::Path(".") : directory));
             if(space.available <= num_bytes)
                 throw U_EXCEPTION("Cannot write ",num_bytes," bytes to disk (",_filename,") since there is not enough empty space available on disk (",space.available,").");
         } catch(const fs::filesystem_error& ex)

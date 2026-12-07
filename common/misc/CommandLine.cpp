@@ -6,6 +6,7 @@
 #endif
 #if WIN32
 #include <windows.h>
+#include <shellapi.h>
 #define PATH_MAX MAX_PATH
 #endif
 
@@ -23,6 +24,38 @@ file::Path file::from_launch_dir(const Path& path) {
     const auto& launch = CommandLine::instance().launch_dir();
     const auto& base = launch.empty() ? cwd() : launch;
     return path.empty() ? base : base / path;
+}
+
+void CommandLine::use_utf8_process_arguments(int& argc, char**& argv) {
+#if defined(_WIN32)
+    static auto arguments = [] {
+        int count = 0;
+        std::unique_ptr<LPWSTR, decltype(&LocalFree)> wide(CommandLineToArgvW(GetCommandLineW(), &count), &LocalFree);
+        if(not wide)
+            throw std::system_error(static_cast<int>(GetLastError()), std::system_category(), "Cannot read Windows command-line arguments");
+
+        std::vector<std::string> utf8;
+        utf8.reserve(count);
+        for(int i = 0; i < count; ++i)
+            utf8.push_back(WStringToString(wide.get()[i]));
+        return utf8;
+    }();
+
+    static auto pointers = [] {
+        std::vector<char*> result;
+        result.reserve(arguments.size() + 1);
+        for(auto& argument : arguments)
+            result.push_back(argument.data());
+        result.push_back(nullptr);
+        return result;
+    }();
+
+    argc = static_cast<int>(arguments.size());
+    argv = pointers.data();
+#else
+    (void)argc;
+    (void)argv;
+#endif
 }
 
 void CommandLine::init(int argc, char **argv, bool no_autoload_settings, const std::map<std::string, std::string>& deprecated) {

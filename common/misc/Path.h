@@ -98,18 +98,24 @@ public:
     [[nodiscard]] bool empty() const noexcept { return _str.empty(); }
     
 #ifdef USE_STD_FILESYSTEM
-    [[nodiscard]] std::optional<Path> lexically_normal() const {
-        return Path(fs::path(*this).lexically_normal().string());
-    }
+    [[nodiscard]] std::optional<Path> lexically_normal() const;
     [[nodiscard]] std::optional<Path> lexically_relative(const Path&) const;
-    explicit operator fs::path() const {
-        return fs::path{str()};
-    }
+    [[nodiscard]] std::optional<bool> equivalent(const Path& other) const noexcept;
+
+    explicit operator fs::path() const;
+    explicit Path(const fs::path&);
 #else
     [[nodiscard]] std::optional<Path> lexically_normal() const {
         return std::nullopt;
     }
+    [[nodiscard]] std::optional<Path> lexically_relative(const Path&) const {
+        return std::nullopt;
+    }
+    [[nodiscard]] std::optional<bool> equivalent(const Path&) const noexcept {
+        return std::nullopt;
+    }
 #endif
+    [[nodiscard]] bool aliases(const Path& other) const;
 
     //! Returns the last filename, removes the path
     std::string filename() const;

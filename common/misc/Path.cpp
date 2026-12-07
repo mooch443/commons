@@ -37,6 +37,47 @@ bool has_windows_drive_prefix(std::string_view path) noexcept {
         && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'));
 }
 
+#if defined(_WIN32)
+std::optional<std::wstring> windows_wide_path(std::string_view path) {
+    if(path.empty())
+        return std::wstring{};
+    if(not std::in_range<int>(path.size()) || path.find('\0') != std::string_view::npos)
+        return std::nullopt;
+
+    const auto size = static_cast<int>(path.size());
+    const auto length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(), size, nullptr, 0);
+    if(length == 0)
+        return std::nullopt;
+
+    std::wstring wide(length, L'\0');
+    if(MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(), size, wide.data(), length) == 0)
+        return std::nullopt;
+    return wide;
+}
+
+std::optional<std::string> windows_utf8_path(std::wstring_view path) {
+    if(path.empty())
+        return std::string{};
+    if(not std::in_range<int>(path.size()) || path.find(L'\0') != std::wstring_view::npos)
+        return std::nullopt;
+
+    const auto size = static_cast<int>(path.size());
+    const auto length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(), size, nullptr, 0, nullptr, nullptr);
+    if(length == 0)
+        return std::nullopt;
+
+    std::string utf8(length, '\0');
+    if(WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(), size, utf8.data(), length, nullptr, nullptr) == 0)
+        return std::nullopt;
+    return utf8;
+}
+
+DWORD windows_file_attributes(std::string_view path) {
+    const auto wide = windows_wide_path(path);
+    return wide ? GetFileAttributesW(wide->c_str()) : INVALID_FILE_ATTRIBUTES;
+}
+#endif
+
 #ifdef USE_STD_FILESYSTEM
 /**
  * @brief Computes a relative path that can be joined to the original base to recover the target.
@@ -53,7 +94,7 @@ bool has_windows_drive_prefix(std::string_view path) noexcept {
 fs::path checked_lexically_relative(const fs::path& path, const fs::path& base) {
     const auto relative = path.lexically_relative(base);
     if(not relative.empty()
-       && Path((base / relative).lexically_normal().string()) == Path(path.lexically_normal().string()))
+       && Path((base / relative).lexically_normal()) == Path(path.lexically_normal()))
     {
         return relative;
     }
@@ -90,6 +131,19 @@ std::string_view windows_volume(std::string_view path) {
 }
 
 #ifdef USE_STD_FILESYSTEM
+Path::operator fs::path() const {
+#if defined(_WIN32)
+    if(auto wide = windows_wide_path(str());
+       wide)
+    {
+        return fs::path{std::move(*wide)};
+    }
+    throw fs::filesystem_error("Cannot convert Windows path from UTF-8", std::make_error_code(std::errc::illegal_byte_sequence));
+#else
+    return fs::path{str()};
+#endif
+}
+
 Path Path::absolute() const {
     if(_stat_cache.absolute.has_value()
        && not _stat_cache.too_old())
@@ -97,13 +151,13 @@ Path Path::absolute() const {
         return _stat_cache.absolute.value();
     }
     
-    _stat_cache.absolute = fs::absolute(fs::path(*this)).string();
+    _stat_cache.absolute = Path(fs::absolute(fs::path(*this))).str();
     _stat_cache.update();
     return _stat_cache.absolute.value();
 }
 std::optional<Path> Path::canonical() const {
     try {
-        return Path(fs::weakly_canonical(fs::path(*this)).string());
+        return Path(fs::weakly_canonical(fs::path(*this)));
     } catch(const std::exception& ex) {
 #ifndef NDEBUG
         FormatExcept("Cannot turn ", *this, " into canonical form: ", ex.what());
@@ -272,6 +326,26 @@ std::optional<Path> Path::canonical() const {
     }
 
 #if defined(USE_STD_FILESYSTEM)
+std::optional<Path> Path::lexically_normal() const {
+    try {
+        return Path(fs::path(*this).lexically_normal());
+    } catch(const std::system_error&) {
+        return std::nullopt;
+    }
+}
+
+std::optional<bool> Path::equivalent(const Path& other) const noexcept {
+    try {
+        std::error_code ec;
+        const auto result = fs::equivalent(fs::path(*this), fs::path(other), ec);
+        if(ec)
+            return std::nullopt;
+        return result;
+    } catch(const std::exception&) {
+        return std::nullopt;
+    }
+}
+
 fs::path detail::windows_lexically_relative(const Path& path, const Path& base) {
     const auto volume = windows_volume(path.str());
     const auto base_volume = windows_volume(base.str());
@@ -287,7 +361,7 @@ fs::path detail::windows_lexically_relative(const Path& path, const Path& base) 
         const auto path_in_volume = [size = volume.size()](std::string_view value) {
             const auto suffix = value.find_first_not_of(OS_SEP, size);
             const auto root = fs::path("/");
-            return suffix == std::string_view::npos ? root : root / fs::path(value.substr(suffix));
+            return suffix == std::string_view::npos ? root : root / fs::path(Path(value.substr(suffix)));
         };
         return checked_lexically_relative(path_in_volume(path.str()), path_in_volume(base.str()));
     }
@@ -304,14 +378,16 @@ std::optional<Path> Path::lexically_relative(const Path &other) const {
     if(empty() || other.empty())
         return std::nullopt;
 
-    const auto p = OS_SEP == '\\'
-        ? detail::windows_lexically_relative(*this, other)
-        : checked_lexically_relative(fs::path(*this), fs::path(other));
-    if(p.empty()) {
+    try {
+        const auto p = OS_SEP == '\\'
+            ? detail::windows_lexically_relative(*this, other)
+            : checked_lexically_relative(fs::path(*this), fs::path(other));
+        if(p.empty())
+            return std::nullopt;
+        return Path(p);
+    } catch(const std::system_error&) {
         return std::nullopt;
     }
-
-    return Path{ p.string() };
 }
 #endif
     
@@ -382,6 +458,15 @@ std::vector<std::string> Path::split() const {
     /*Path operator+(const Path& lhs, const Path& rhs) {
         return Path(lhs.str() + rhs.str());
     }*/
+
+    inline bool file_exists(const std::string &path) {
+#ifdef WIN32
+        return windows_file_attributes(path) != INVALID_FILE_ATTRIBUTES;
+#else
+        struct stat buffer;
+        return (stat (path.c_str(), &buffer) == 0);
+#endif
+    }
 
     bool Path::exists() const {
         if (_stat_cache.exists.has_value())
@@ -473,26 +558,34 @@ std::vector<std::string> Path::split() const {
     }
 
     file::Path cwd() {
+#if defined(_WIN32)
+        const std::unique_ptr<wchar_t, decltype(&std::free)> wide(_wgetcwd(nullptr, PATH_BUF_SIZE), &std::free);
+        if(wide) {
+            if(auto utf8 = windows_utf8_path(wide.get());
+               utf8)
+            {
+                return file::Path(*utf8);
+            }
+        }
+        return {};
+#else
         char buffer[PATH_BUF_SIZE];
         std::string cwd;
-#ifdef WIN32
-        if(_getcwd(buffer, PATH_BUF_SIZE) != 0) {
-#else
         if(getcwd(buffer, PATH_BUF_SIZE) != 0) {
-#endif
             cwd = buffer;
         }
         return file::Path(cwd);
+#endif
     }
 
     uint64_t Path::file_size() const {
 #if defined(WIN32) && !defined(__EMSCRIPTEN__)
         WIN32_FILE_ATTRIBUTE_DATA fInfo;
-
-        DWORD ftyp = GetFileAttributesEx(c_str(), GetFileExInfoStandard, &fInfo);
-        if (INVALID_FILE_ATTRIBUTES == ftyp || fInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        const auto wide = windows_wide_path(str());
+        if(not wide || not GetFileAttributesExW(wide->c_str(), GetFileExInfoStandard, &fInfo)
+           || (fInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         {
-            throw U_EXCEPTION("Cannot stat file ",str(),".");
+            throw U_EXCEPTION("Cannot stat file ", *this, ".");
         }
         return (static_cast<ULONGLONG>(fInfo.nFileSizeHigh) << sizeof(fInfo.nFileSizeLow) * 8) | fInfo.nFileSizeLow;
 #elif defined(__EMSCRIPTEN__)
@@ -509,11 +602,11 @@ std::vector<std::string> Path::split() const {
     uint64_t Path::last_modified() const {
     #if defined(WIN32) && !defined(__EMSCRIPTEN__)
             WIN32_FILE_ATTRIBUTE_DATA fInfo;
-
-            DWORD ftyp = GetFileAttributesEx(c_str(), GetFileExInfoStandard, &fInfo);
-            if (INVALID_FILE_ATTRIBUTES == ftyp || fInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            const auto wide = windows_wide_path(str());
+            if(not wide || not GetFileAttributesExW(wide->c_str(), GetFileExInfoStandard, &fInfo)
+               || (fInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
             {
-                throw U_EXCEPTION("Cannot stat file ",str(),".");
+                throw U_EXCEPTION("Cannot stat file ", *this, ".");
             }
             return (static_cast<ULONGLONG>(fInfo.nFileSizeHigh) << sizeof(fInfo.nFileSizeLow) * 8) | fInfo.nFileSizeLow;
     #elif defined(__EMSCRIPTEN__)
@@ -578,20 +671,23 @@ std::vector<std::string> Path::split() const {
         }
         
         for(auto &folder : folders) {
-            int err = -1;
 #if WIN32 && !defined(__EMSCRIPTEN__)
-			if (!folder.empty() && folder.back() == ':')
-				continue;
-			if(!CreateDirectory(folder.c_str(), NULL)) {
+            if(not folder.empty() && folder.back() == ':')
+                continue;
+            const auto wide = windows_wide_path(folder);
+            if(wide && CreateDirectoryW(wide->c_str(), nullptr))
+                continue;
+            const auto error = wide ? GetLastError() : ERROR_NO_UNICODE_TRANSLATION;
 #elif defined(__EMSCRIPTEN__)
-            { //!TODO: [EMSCRIPTEN]
+            //!TODO: [EMSCRIPTEN]
+            const auto error = errno;
 #else
-            err = mkdir(folder.c_str(), ACCESSPERMS);
-            if(err != 0) {
+            if(mkdir(folder.c_str(), ACCESSPERMS) == 0)
+                continue;
+            const auto error = errno;
 #endif
-                FormatExcept("Cannot create folder ",folder," (error: ",errno,").");
-                return false;
-            }
+            FormatExcept("Cannot create folder ", folder, " (error: ", error, ").");
+            return false;
         }
         
         return true;
@@ -607,7 +703,7 @@ std::vector<std::string> Path::split() const {
         _stat_cache.is_folder = false;
 
 #if WIN32 && !defined(__EMSCRIPTEN__)
-        DWORD ftyp = GetFileAttributesA(str().c_str());
+        const auto ftyp = windows_file_attributes(str());
         if (ftyp == INVALID_FILE_ATTRIBUTES) {
             return false;  //something is wrong with your path!
         }
@@ -643,9 +739,9 @@ std::vector<std::string> Path::split() const {
 
         _stat_cache.is_regular = false;
 #if defined(_WIN32)
-        DWORD dwAttrib = GetFileAttributes(str().c_str());
-        if (dwAttrib != INVALID_FILE_ATTRIBUTES)
-            _stat_cache.is_regular = (dwAttrib & FILE_ATTRIBUTE_DIRECTORY) == 0;
+        const auto attributes = windows_file_attributes(str());
+        if(attributes != INVALID_FILE_ATTRIBUTES)
+            _stat_cache.is_regular = (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 #else
         struct stat path_stat;
         if (empty()
@@ -667,7 +763,12 @@ std::vector<std::string> Path::split() const {
             throw U_EXCEPTION("Cannot delete non-regular file ",str(),".");
         
         _stat_cache.exists.reset();
+#if defined(_WIN32)
+        const auto wide = windows_wide_path(str());
+        return wide && DeleteFileW(wide->c_str());
+#else
         return std::remove(str().c_str()) == 0;
+#endif
     }
     
     bool Path::delete_folder(bool recursively) const {
@@ -693,7 +794,8 @@ std::vector<std::string> Path::split() const {
             }
         }
 #if defined(WIN32) && !defined(__EMSCRIPTEN__)
-        return RemoveDirectory(str().c_str());
+        const auto wide = windows_wide_path(str());
+        return wide && RemoveDirectoryW(wide->c_str());
 #elif defined(__EMSCRIPTEN__)
         throw U_EXCEPTION("Emscripten cannot delete folders.");
 #else
@@ -724,25 +826,22 @@ std::vector<std::string> Path::split() const {
         std::set<Path> result;
 
     #if defined(_WIN32)
-        WIN32_FIND_DATA findFileData;
-        auto str = this->str() + "\\*";
-        HANDLE hFind = FindFirstFile(str.c_str(), &findFileData);
-
-        if (hFind == INVALID_HANDLE_VALUE) {
-            throw U_EXCEPTION("Folder " + str + " exists but cannot be read.");
+        WIN32_FIND_DATAW findFileData;
+        const auto pattern = *this / "*";
+        const auto wide = windows_wide_path(pattern.str());
+        const auto hFind = wide ? FindFirstFileW(wide->c_str(), &findFileData) : INVALID_HANDLE_VALUE;
+        if(hFind == INVALID_HANDLE_VALUE) {
+            throw U_EXCEPTION("Folder ", *this, " exists but cannot be read.");
         }
-        else {
-            do {
-                const std::string file = findFileData.cFileName;
-                if (file != "." && file != "..") {
-                    // Assume valid_extension is some function to validate file extensions
-                    if (findFileData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY || valid_extension(file, filter_extension)) {
-                        result.insert(*this / file);
-                    }
-                }
-            } while (FindNextFile(hFind, &findFileData) != 0);
-            FindClose(hFind);
-        }
+        const std::unique_ptr<void, decltype(&FindClose)> handle(hFind, &FindClose);
+        do {
+            const auto file = windows_utf8_path(findFileData.cFileName);
+            if(file && *file != "." && *file != ".."
+               && ((findFileData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || valid_extension(*file, filter_extension)))
+            {
+                result.insert(*this / *file);
+            }
+        } while(FindNextFileW(handle.get(), &findFileData));
     #else
         DIR* dir;
         struct dirent* ent;
@@ -786,7 +885,12 @@ std::vector<std::string> Path::split() const {
     
     int copy_file( const char* srce_file, const char* dest_file )
     {
-#ifndef __cpp_lib_filesystem
+#ifndef USE_STD_FILESYSTEM
+#if defined(_WIN32)
+        const auto source = windows_wide_path(srce_file);
+        const auto destination = windows_wide_path(dest_file);
+        return source && destination && CopyFileW(source->c_str(), destination->c_str(), FALSE) ? 0 : 1;
+#else
         try {
             std::ifstream srce( srce_file, std::ios::binary ) ;
             std::ofstream dest( dest_file, std::ios::binary ) ;
@@ -797,9 +901,10 @@ std::vector<std::string> Path::split() const {
         }
         
         return 0;
+#endif
 #else
         try {
-            std::filesystem::copy(srce_file, dest_file, std::filesystem::copy_options::overwrite_existing);
+            fs::copy(fs::path(Path(srce_file)), fs::path(Path(dest_file)), fs::copy_options::overwrite_existing);
             
         } catch(const std::filesystem::filesystem_error& e) {
             FormatExcept("Caught an exception copying '",srce_file,"' to '",dest_file,"': ", e.what());
@@ -810,18 +915,24 @@ std::vector<std::string> Path::split() const {
     }
     
     bool Path::move_to(const file::Path &to) {
-#ifndef __cpp_lib_filesystem
+#ifndef USE_STD_FILESYSTEM
+#if defined(_WIN32)
+        const auto source = windows_wide_path(str());
+        const auto destination = windows_wide_path(to.str());
+        if(source && destination && _wrename(source->c_str(), destination->c_str()) == 0) {
+#else
         if(std::rename(c_str(), to.c_str()) == 0) {
+#endif
 #else
         try {
-            std::filesystem::rename(c_str(), to.c_str());
+            fs::rename(fs::path(*this), fs::path(to));
 #endif
             _stat_cache.exists.reset();
 #ifndef NDEBUG
             assert(!exists() && file::Path(to.str()).exists());
 #endif
             return true;
-#ifdef __cpp_lib_filesystem
+#ifdef USE_STD_FILESYSTEM
         } catch (std::filesystem::filesystem_error& e) {
             // do nothing
     #ifndef NDEBUG
@@ -845,12 +956,13 @@ std::vector<std::string> Path::split() const {
     FilePtr Path::fopen(const std::string& access_rights) const {
 #if WIN32 && !defined(__EMSCRIPTEN__)
         FILE* fptr = nullptr;
-        ::fopen_s(&fptr, c_str(), access_rights.c_str());
+        const auto wide = windows_wide_path(str());
+        const auto mode = windows_wide_path(access_rights);
+        if(wide && mode)
+            ::_wfopen_s(&fptr, wide->c_str(), mode->c_str());
+        else
+            errno = EINVAL;
         FilePtr f{fptr};
-#elif defined(__EMSCRIPTEN__)
-        //!TODO: [EMSCRIPTEN] can it?
-        FilePtr f;
-        throw U_EXCEPTION("Emscripten cannot open files.");
 #else
         FilePtr f{std::fopen(c_str(), access_rights.c_str())};
 #endif
@@ -884,7 +996,8 @@ std::vector<std::string> Path::split() const {
         
     void cd(const file::Path& path) {
 #if defined(WIN32)
-        if (SetCurrentDirectoryA(path.c_str()))
+        const auto wide = windows_wide_path(path.str());
+        if(wide && SetCurrentDirectoryW(wide->c_str()))
 #else
         if (!chdir(path.c_str()))
 #endif
@@ -894,9 +1007,40 @@ std::vector<std::string> Path::split() const {
         }
     }
         
-        glz::generic Path::to_json() const {
-            return glz::generic(c_str());
-        }
+    glz::generic Path::to_json() const {
+        return glz::generic(c_str());
+    }
+    
+    bool Path::aliases(const Path& other) const {
+        auto parent = remove_filename();
+        if(parent.empty())
+            parent = ".";
+        auto other_parent = other.remove_filename();
+        if(other_parent.empty())
+            other_parent = ".";
+        
+        return other != *this
+                && other.filename() == filename()
+                && other.is_regular()
+                && parent.equivalent(other_parent).value_or(false);
+    }
+
+#ifdef USE_STD_FILESYSTEM
+    Path::Path(const fs::path& p)
+#if defined(_WIN32)
+        : Path([&p] {
+            if(auto utf8 = windows_utf8_path(p.native());
+               utf8)
+            {
+                return std::move(*utf8);
+            }
+            throw fs::filesystem_error("Cannot convert Windows path to UTF-8", std::make_error_code(std::errc::illegal_byte_sequence));
+        }())
+#else
+        : Path(p.native())
+#endif
+    {}
+#endif
 }
 
 std::ostream& operator<<(std::ostream& os, const cmn::file::Path& p) {

@@ -2,6 +2,7 @@
 #include <gui/DrawStructure.h>
 #include <gui/GuiTypes.h>
 #include <misc/GlobalSettings.h>
+#include <misc/Path.h>
 #include <misc/stacktrace.h>
 #include <misc/Timer.h>
 #include <misc/SpriteMap.h>
@@ -74,10 +75,9 @@ namespace cmn::gui {
         
         auto str = "[CacheObject]\n"+Meta::toStr(resolved)+"\n\n[Drawable]\n"+Meta::toStr(drawbles);
         
-        auto f = fopen("objects.log", "wb");
+        auto f = file::Path("objects.log").fopen("wb");
         if(f) {
-            fwrite(str.data(), sizeof(char), str.length(), f);
-            fclose(f);
+            f.write(str.data(), str.size());
         } else
             FormatError("Cannot write 'objects.log'");
         return mem().all_objects.size() + mem().all_drawables.size();

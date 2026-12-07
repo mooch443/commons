@@ -448,20 +448,6 @@ namespace cmn {
         return "unknown image type";
     }
     
-    inline bool file_exists(const std::string &path) {
-#ifdef WIN32
-        DWORD attr = GetFileAttributes(path.c_str());
-        if (INVALID_FILE_ATTRIBUTES == attr /*|| (attr & FILE_ATTRIBUTE_DIRECTORY)*/)
-        {
-            return false;
-        }
-        return true;
-#else
-        struct stat buffer;
-        return (stat (path.c_str(), &buffer) == 0);
-#endif
-    }
-    
     template<typename T>
     inline void resize_image(T& mat, double factor, int flags = cv::INTER_NEAREST)
     {

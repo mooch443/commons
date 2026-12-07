@@ -218,6 +218,9 @@ function(commons_link_layer_external_dependencies target layer visibility)
             cnpy
             Commons::ICU
         )
+        if(WIN32)
+            target_link_libraries(${target} ${visibility} shell32)
+        endif()
         if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
             target_link_libraries(${target} ${visibility} atomic pthread m)
         endif()

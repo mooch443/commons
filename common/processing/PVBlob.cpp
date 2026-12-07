@@ -1,5 +1,6 @@
 #include <processing/PVBlob.h>
 #include <misc/GlobalSettings.h>
+#include <misc/Path.h>
 #include <misc/Timer.h>
 #include <misc/create_struct.h>
 #include <misc/ThreadPool.h>
@@ -96,10 +97,9 @@ size_t Blob::all_blobs() {
     }
     auto str = "[Blobs]\n"+Meta::toStr(resolved);
     
-    auto f = fopen("blobs.log", "wb");
+    auto f = file::Path("blobs.log").fopen("wb");
     if(f) {
-        fwrite(str.data(), sizeof(char), str.length(), f);
-        fclose(f);
+        f.write(str.data(), str.size());
     } else
         FormatError("Cannot write 'blobs.log'");
     return all_blobs_map.size();

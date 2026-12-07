@@ -37,6 +37,8 @@ namespace cmn {
         }
         
     public:
+        //! Normalize the actual process arguments to UTF-8 before parsing them on Windows.
+        static void use_utf8_process_arguments(int& argc, char**& argv);
         static void init(int argc, char** argv, bool no_autoload_settings = false, const std::map<std::string, std::string>& deprecated = {});
         static CommandLine& instance();
         
