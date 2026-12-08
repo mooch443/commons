@@ -15,7 +15,7 @@ namespace cmn::gui {
             std::string text;
             Bounds bounds = Bounds(0, 0, 100, 33);
             Color fill_clr = Drawable::accent_color;
-            Color line_clr = Black.alpha(200);
+            std::optional<Color> line_clr;
             Color text_clr = White;
             bool toggleable = false;
             Font_t font = Font_t(0.75, Align::Center);
@@ -46,8 +46,9 @@ namespace cmn::gui {
                 set(Settings{}.font);
             if constexpr(not contains_type<FillClr, Args...>())
                 set(FillClr{Settings{}.fill_clr});
-            if constexpr(not contains_type<LineClr, Args...>())
-                set(LineClr{Settings{}.line_clr});
+            if constexpr(not contains_type<LineClr, Args...>()) {
+                _settings.line_clr.reset();
+            }
             if constexpr(not contains_type<TextClr, Args...>())
                 set(TextClr{Settings{}.text_clr});
             if constexpr(not contains_type<Margins, Args...>())
@@ -127,7 +128,7 @@ namespace cmn::gui {
         }
         
         void set_fill_clr(const Color& fill_clr);
-        void set_line_clr(const Color& line_clr);
+        void set_line_clr(const std::optional<Color>& line_clr);
         
         void update() override;
         void mdown(Float2_t x, Float2_t y, bool left_button, bool system) override;
@@ -151,6 +152,9 @@ namespace cmn::gui {
         }
         
         Size2 text_dims();
+        
+    private:
+        LineClr calculate_line_clr() const;
     };
 }
 

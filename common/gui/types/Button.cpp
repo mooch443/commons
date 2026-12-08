@@ -3,10 +3,18 @@
 
 namespace cmn::gui {
 
+LineClr Button::calculate_line_clr() const {
+    return LineClr{
+        _settings.line_clr.value_or(hovered() || selected()
+            ? LineClr{100,175,250,230}
+            : Black.alpha(200))
+    };
+}
+
 void Button::init() {
     set_clickable(true);
     Entangled::set(FillClr{_settings.fill_clr});
-    Entangled::set(LineClr{_settings.line_clr});
+    Entangled::set(calculate_line_clr());
     //set_background(_settings.fill_clr, _settings.line_clr);
     set_scroll_enabled(true);
     set_bounds(_settings.bounds);
@@ -80,7 +88,11 @@ void Button::mup(Float2_t x, Float2_t y, bool left_button, bool started_here, bo
         }
         
         Entangled::set(FillClr{clr});
-        Entangled::set(LineClr{_settings.line_clr});
+        Entangled::set(calculate_line_clr());
+        if(hovered())
+            set(ZIndex{100});
+        else
+            set(ZIndex{0});
         //set_background(clr, _settings.line_clr);
         
         Vec2 offset = _settings.margins.pos() + (pressed() ? Vec2(0.5) : Vec2(0));
@@ -113,7 +125,7 @@ void Button::mup(Float2_t x, Float2_t y, bool left_button, bool started_here, bo
         set_dirty();
     }
     
-    void Button::set_line_clr(const gui::Color &line_clr) {
+    void Button::set_line_clr(const std::optional<gui::Color> &line_clr) {
         if(_settings.line_clr == line_clr)
             return;
         
