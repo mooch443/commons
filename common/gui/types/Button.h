@@ -18,7 +18,7 @@ namespace cmn::gui {
             std::optional<Color> line_clr;
             Color text_clr = White;
             bool toggleable = false;
-            Font_t font = Font_t(0.75, Align::Center);
+            Font_t font = Font_t(0.65, Align::Center);
             Margins margins{0,0,0,0};
             Disabled_t disabled{false};
         };
