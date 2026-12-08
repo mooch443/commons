@@ -68,6 +68,7 @@ namespace cmn::gui {
         
     public:
         void set_custom_element(derived_ptr<Entangled>&& e);
+        void set_okay_text(const std::string&);
     };
     
     class DrawStructure {

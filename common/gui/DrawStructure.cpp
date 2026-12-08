@@ -283,6 +283,11 @@ _buttons(new HorizontalLayout{Margins{-1,0,0,0}}),
         }
     }
 
+    void Dialog::set_okay_text(const std::string& text) {
+        _okay->set_txt(text);
+        _okay->set_size(Size2(_okay->text_dims().width + 20, _okay->height()));
+    }
+
     void Dialog::update_sizes(DrawStructure& d) {
         Size2 size = Size2(d.width(), d.height());
         if(!d.dialog_window_size().empty()) {
