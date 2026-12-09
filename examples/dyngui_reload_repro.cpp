@@ -1,4 +1,6 @@
 #include <commons.pc.h>
+#include <gui/DrawStructure.h>
+#include <gui/GUITaskQueue.h>
 #include <gui/types/Combobox.h>
 #include <misc/GlobalSettings.h>
 
@@ -11,7 +13,9 @@ int main() {
         return 2;
     }
 
-    derived_ptr<Combobox> combo{new Combobox(nullptr)};
+    DrawStructure graph(640, 480);
+    GUITaskQueue_t queue;
+    derived_ptr<Combobox> combo{new Combobox(&queue)};
 
     constexpr size_t iterations = 5000;
     for(size_t i = 0; i < iterations; ++i) {
@@ -19,6 +23,7 @@ int main() {
         root->before_draw();
 
         combo->set(ParmName{"source"});
+        queue.processTasks(nullptr, graph);
         combo->before_draw();
         root->before_draw();
 

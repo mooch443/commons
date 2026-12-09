@@ -4,6 +4,7 @@
 #include <gui/types/Entangled.h>
 #include <gui/DrawSFBase.h>
 #include <gui/GuiTypes.h>
+#include <gui/types/StaticText.h>
 
 namespace cmn::gui {
 class Checkbox : public Entangled {
@@ -11,8 +12,8 @@ public:
     struct Settings {
         std::string text;
         Bounds bounds = Bounds(0, 0, 100, 33);
-        Color fill_clr = Drawable::accent_color;
-        Color line_clr = Black.alpha(200);
+        Color fill_clr = Color{50,50,50,200};
+        Color line_clr = Color{100,100,100,50};
         Color text_clr = White;
         bool checked = false;
         Font_t font = Font_t(0.5);
@@ -26,7 +27,7 @@ protected:
     static const float margin;
     
     Rect _box;
-    Text _description;
+    StaticText _description;
     
 public:
     template<typename... Args>
@@ -77,7 +78,7 @@ public:
     void set(attr::TextClr clr) {
         if(_settings.text_clr != clr) {
             _settings.text_clr = clr;
-            _description.set_color(clr);
+            _description.set(TextClr{clr});
             set_content_changed(true);
         }
     }
@@ -107,7 +108,7 @@ public:
             return;
         
         _settings.font = font;
-        _description.set_font(font);
+        _description.set(attr::Font_t{font});
         set_content_changed(true);
     }
     
