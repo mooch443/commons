@@ -1,4 +1,7 @@
 #include "SFLoop.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include <misc/GlobalSettings.h>
 #include <gui/DrawBase.h>
 #include <misc/SpriteMap.h>
@@ -19,6 +22,9 @@ namespace cmn::gui {
         gui::LoopStatus status = gui::LoopStatus::UPDATED;
         
         while (!_do_terminate && !_please_end) {
+#ifdef __EMSCRIPTEN__
+            emscripten_sleep(16);
+#endif
             tf::show();
             
             if(custom_loop)

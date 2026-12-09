@@ -1117,21 +1117,6 @@ void IMGUIBase::process_main_queue() {
                 emscripten_set_main_loop_timing(EM_TIMING_RAF, 1);
             });
 
-            auto self = ((IMGUIBase*)data);
-            auto width = canvas_get_width();
-            auto height = canvas_get_height();
-            if (width != self->_graph->width() || height != self->_graph->height()) {
-                Event event(WINDOW_RESIZED);
-
-                ::cmn::gui::set_window_size(self->_platform->window_handle(), Vec2( width, height ));
-                //glfwSetWindowSize(self->_platform->window_handle(), width, height );
-
-                event.size.width = width;
-                event.size.height = height;
-
-                self->_graph->event(event);
-            }
-
             auto status = ((IMGUIBase*)data)->update_loop();
             if (status == LoopStatus::END)
                 emscripten_cancel_main_loop();
@@ -1153,6 +1138,20 @@ void IMGUIBase::process_main_queue() {
     }
 
     LoopStatus IMGUIBase::update_loop() {
+#if defined(__EMSCRIPTEN__)
+        auto width = canvas_get_width();
+        auto height = canvas_get_height();
+        if (width != _graph->width() || height != _graph->height()) {
+            Event event(WINDOW_RESIZED);
+
+            ::cmn::gui::set_window_size(_platform->window_handle(), Vec2( width, height ));
+
+            event.size.width = width;
+            event.size.height = height;
+
+            _graph->event(event);
+        }
+#endif
         const auto update_started = std::chrono::steady_clock::now();
         {
             std::unique_lock<std::mutex> guard(_mutex);

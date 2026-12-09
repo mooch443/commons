@@ -1,0 +1,123 @@
+--- a/portable-file-dialogs.h
++++ b/portable-file-dialogs.h
+@@ -26,7 +26,10 @@
+ #include <userenv.h>  // GetUserProfileDirectory()
+ 
+ #elif __EMSCRIPTEN__
++#include <sstream>
+ #include <emscripten.h>
++#include <atomic>
++#include <cstdlib>
+ 
+ #else
+ #ifndef _POSIX_C_SOURCE
+@@ -303,7 +306,7 @@
+     std::string string_result();
+     std::vector<std::string> vector_result();
+ 
+-#if _WIN32
++#if _WIN32 || __EMSCRIPTEN__
+     std::vector<std::string> m_vector_result;
+ #endif
+ };
+@@ -1221,12 +1224,76 @@
+     (void)options;
+ #endif
+ #elif __EMSCRIPTEN__
+-    // FIXME: do something
+-    (void)in_type;
+     (void)title;
+     (void)default_path;
+-    (void)filters;
+-    (void)options;
++    std::string accept;
++    for (size_t i = 1; i < filters.size(); i += 2)
++    {
++        std::istringstream patterns(filters[i]);
++        std::string pattern;
++        while (patterns >> pattern)
++        {
++            if (pattern == "*" || pattern == "*.*")
++            {
++                accept.clear();
++                i = filters.size();
++                break;
++            }
++            if (pattern.compare(0, 2, "*.") == 0)
++                accept += (accept.empty() ? "" : ",") + pattern.substr(1);
++        }
++    }
++
++    std::atomic<int> done{0};
++    char *paths = nullptr;
++    MAIN_THREAD_EM_ASM({
++        const input = document.createElement('input');
++        input.type = 'file';
++        input.accept = UTF8ToString($0);
++        input.multiple = !!$1;
++        input.webkitdirectory = !!$2;
++        const folder = !!$2; const result = $3; const done = $4;
++        const finish = () => Atomics.store(HEAP32, done >> 2, 1);
++        input.oncancel = finish;
++        input.onchange = async () => {
++            try {
++                const files = Array.from(input.files);
++                if (!files.length) return;
++                const root = '/tmp/trex-input-' + crypto.randomUUID();
++                FS.mkdir(root);
++                const selected = [];
++                for (const file of files) {
++                    const relative = folder ? file.webkitRelativePath : file.name;
++                    const parts = relative.split('/');
++                    if (parts.some(part => !part || part === '.' || part === '..')) return;
++                    const path = root + '/' + relative;
++                    FS.mkdirTree(path.substring(0, path.lastIndexOf('/')));
++                    FS.writeFile(path, new Uint8Array(await file.arrayBuffer()));
++                    selected.push(folder ? root + '/' + parts[0] : path);
++                }
++                const names = (folder ? selected.slice(0, 1) : selected).join(String.fromCharCode(0));
++                const bytes = new TextEncoder().encode(names);
++                const ptr = _malloc(bytes.length + 2);
++                HEAPU8.set(bytes, ptr);
++                HEAPU8.fill(0, ptr + bytes.length, ptr + bytes.length + 2);
++                HEAPU32[result >> 2] = ptr;
++            } catch (error) {
++                console.error('File selection failed', error);
++            } finally {
++                finish();
++            }
++        };
++        try { input.showPicker(); } catch (error) { console.error(error); finish(); }
++    }, accept.c_str(), options & opt::multiselect, in_type == folder, &paths, &done);
++
++    while (!done.load())
++        emscripten_sleep(16);
++    if (paths)
++    {
++        for (auto path = paths; *path; path += m_vector_result.back().size() + 1)
++            m_vector_result.emplace_back(path);
++        std::free(paths);
++    }
+ #else
+     auto command = desktop_helper();
+ 
+@@ -1379,7 +1446,9 @@
+ 
+ inline std::string internal::file_dialog::string_result()
+ {
+-#if _WIN32
++#if __EMSCRIPTEN__
++    return m_vector_result.empty() ? "" : m_vector_result.front();
++#elif _WIN32
+     return m_async->result();
+ #else
+     auto ret = m_async->result();
+@@ -1393,7 +1462,7 @@
+ 
+ inline std::vector<std::string> internal::file_dialog::vector_result()
+ {
+-#if _WIN32
++#if _WIN32 || __EMSCRIPTEN__
+     m_async->result();
+     return m_vector_result;
+ #else

@@ -480,56 +480,26 @@ std::vector<std::string> Path::split() const {
 
     std::vector<char> Path::retrieve_data() const {
 #if defined(__EMSCRIPTEN__)
-        if (exists()) {
-            std::ifstream input(str(), std::ios::binary);
-            if (!input.is_open())
-                throw cmn::U_EXCEPTION("Cannot read file ", str());
-
-            return std::vector<char>(std::istreambuf_iterator<char>(input), {});
+        if(str().starts_with("https://") || str().starts_with("http://")) {
+            void* buffer = nullptr;
+            int length = 0, error = 0;
+            emscripten_wget_data(c_str(), &buffer, &length, &error);
+            std::unique_ptr<void, decltype(&std::free)> owner(buffer, &std::free);
+            if(error)
+                throw U_EXCEPTION("Cannot download ", *this, ".");
+            if(length == 0)
+                return {};
+            auto begin = static_cast<const char*>(buffer);
+            return {begin, begin + length};
         }
-        else {
-            struct Data {
-                std::mutex _download_mutex;
-                std::condition_variable _download_variable;
-                std::atomic_bool _download_finished{ false };
-                std::vector<char> data;
-                file::Path _path;
-            };
-
-            static Data _data;
-
-            std::unique_lock guard(_data._download_mutex);
-            _data.data.clear();
-            _data._path = *this;
-            _data._download_finished = false;
-
-            emscripten_async_wget_data(c_str(), (void*)&_data, [](void* arg, void* buffer, int size) {
-                printf("Downloaded data (%d)", size);
-                auto self = (Data*)arg;
-                self->data.resize(size);
-                std::copy((char*)buffer, (char*)buffer + size, self->data.data());
-                self->_download_finished = true;
-                self->_download_variable.notify_all();
-                }, [](void* arg) {
-                    auto self = (Data*)arg;
-                    printf("Failed to download data for '%s'.\n", self->_path.c_str());
-                });
-
-            while (!_data._download_finished) {
-                _data._download_variable.wait_for(guard, 10ms);
-                //emscripten_sleep(10);
-            }
-
-            return _data.data;
-        }
-#else
+#endif
         std::ifstream input(str(), std::ios::binary);
         if (!input.is_open()) {
             throw cmn::U_EXCEPTION("Cannot read file ", str(), " cwd:", cwd(), " exists:", exists());
         }
 
         return std::vector<char>(std::istreambuf_iterator<char>(input), {});
-#endif
+
     }
 
     std::string Path::read_file() const {
@@ -588,9 +558,6 @@ std::vector<std::string> Path::split() const {
             throw U_EXCEPTION("Cannot stat file ", *this, ".");
         }
         return (static_cast<ULONGLONG>(fInfo.nFileSizeHigh) << sizeof(fInfo.nFileSizeLow) * 8) | fInfo.nFileSizeLow;
-#elif defined(__EMSCRIPTEN__)
-        //!TODO: [EMSCRIPTEN] can we do this?
-        throw U_EXCEPTION("Cannot stat file in Emscripten.");
 #else
         struct stat sbuf;
         if (stat(c_str(), &sbuf) == -1)
@@ -609,9 +576,6 @@ std::vector<std::string> Path::split() const {
                 throw U_EXCEPTION("Cannot stat file ", *this, ".");
             }
             return (static_cast<ULONGLONG>(fInfo.nFileSizeHigh) << sizeof(fInfo.nFileSizeLow) * 8) | fInfo.nFileSizeLow;
-    #elif defined(__EMSCRIPTEN__)
-            //!TODO: [EMSCRIPTEN] can we do this?
-            throw U_EXCEPTION("Cannot stat file in Emscripten.");
     #else
         struct stat sbuf;
         if (stat(c_str(), &sbuf) == -1)
@@ -625,7 +589,7 @@ std::vector<std::string> Path::split() const {
                 return narrow_cast<uint64_t>(sbuf.st_mtim.tv_sec);
             #else
                 // Traditional timestamp
-                rn narrow_cast<uint64_t>(sbuf.st_mtime);
+                return narrow_cast<uint64_t>(sbuf.st_mtime);
             #endif
         #endif
     #endif
@@ -678,11 +642,8 @@ std::vector<std::string> Path::split() const {
             if(wide && CreateDirectoryW(wide->c_str(), nullptr))
                 continue;
             const auto error = wide ? GetLastError() : ERROR_NO_UNICODE_TRANSLATION;
-#elif defined(__EMSCRIPTEN__)
-            //!TODO: [EMSCRIPTEN]
-            const auto error = errno;
 #else
-            if(mkdir(folder.c_str(), ACCESSPERMS) == 0)
+            if(mkdir(folder.c_str(), 0777) == 0)
                 continue;
             const auto error = errno;
 #endif
@@ -796,8 +757,6 @@ std::vector<std::string> Path::split() const {
 #if defined(WIN32) && !defined(__EMSCRIPTEN__)
         const auto wide = windows_wide_path(str());
         return wide && RemoveDirectoryW(wide->c_str());
-#elif defined(__EMSCRIPTEN__)
-        throw U_EXCEPTION("Emscripten cannot delete folders.");
 #else
         return rmdir(str().c_str()) == 0;
 #endif

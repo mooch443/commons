@@ -238,7 +238,7 @@ endif()
 
 if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten") #-pthread 
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}  -O3 -s FETCH=1 -s ALLOW_MEMORY_GROWTH=1 -s WASM=1 -s FULL_ES3=1 -s USE_GLFW=3 -s LEGACY_GL_EMULATION=0 -s \"BINARYEN_METHOD='native-wasm'\" -s DISABLE_DEPRECATED_FIND_EVENT_TARGET_BEHAVIOR=1")
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -pthread -s PTHREAD_POOL_SIZE=4 -s GL_PREINITIALIZED_CONTEXT=1") # 
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sASYNCIFY -sINITIAL_MEMORY=67108864 -pthread -s PTHREAD_POOL_SIZE=4 -s GL_PREINITIALIZED_CONTEXT=1")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -pthread")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -pthread")
     set(CMAKE_CONFIGURATION_TYPES "Release" FORCE)
@@ -729,8 +729,13 @@ endif()
 
 set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH};${CMAKE_CURRENT_SOURCE_DIR}/src/commons/CMakeModules" )
 
+if(EMSCRIPTEN)
+    set(dialogs_patch PATCH_COMMAND ${GIT_EXECUTABLE} apply
+        "${CMAKE_CURRENT_SOURCE_DIR}/dialogs_emscripten.diff")
+endif()
 FetchContent_Declare(
     dialogs
+    ${dialogs_patch}
     GIT_REPOSITORY https://github.com/mooch443/portable-file-dialogs.git
     GIT_TAG 1b2bcc28b6cf78be514905f7932886e62303c347
     GIT_PROGRESS TRUE
@@ -1086,6 +1091,14 @@ if(WITH_FFMPEG)
     else()
         set(FFMPEG_INCLUDE_DIRS ${AVCODEC_INCLUDE_DIR} ${AVFORMAT_INCLUDE_DIR} ${AVUTIL_INCLUDE_DIR})
         set(FFMPEG_LIBRARIES ${AVCODEC_LIBRARY} ${AVFORMAT_LIBRARY} ${AVUTIL_LIBRARY} ${LIBSWSSCALE_LIBRARY})
+        if(EMSCRIPTEN)
+            find_library(SWRESAMPLE_LIBRARY swresample REQUIRED)
+            find_library(X264_LIBRARY x264 REQUIRED)
+            get_filename_component(codec_prefix "${FFMPEG_DIR}" DIRECTORY)
+            list(APPEND OPENCV_EXTRA_FLAGS "-DCMAKE_FIND_ROOT_PATH:PATH=${codec_prefix}")
+            set(FFMPEG_LIBRARIES ${AVFORMAT_LIBRARY} ${AVCODEC_LIBRARY} ${LIBSWSSCALE_LIBRARY}
+                ${SWRESAMPLE_LIBRARY} ${AVUTIL_LIBRARY} ${X264_LIBRARY})
+        endif()
         message(STATUS "Found ffmpeg: ${FFMPEG_LIBRARIES}")
         target_link_libraries(Commons::FFMPEG INTERFACE ${FFMPEG_LIBRARIES})
         include_directories(${FFMPEG_INCLUDE_DIRS})
