@@ -937,10 +937,11 @@ std::unique_ptr<PixelArray_t> Blob::calculate_pixels(cmn::InputInfo input, cmn::
     }
     
     float Blob::recount(int32_t threshold, const cmn::Background &background, bool dont_cache) {
-        if(setting(cm_per_pixel) == 0) {
+        const Float2_t cm_per_pixel = setting(cm_per_pixel);
+        if(cm_per_pixel == 0) {
             throw U_EXCEPTION("cm_per_pixel is set to 0, which will result in all object sizes being 0 as well. Please set it before tracking.");
         }
-        return raw_recount(threshold, background, dont_cache) * SQR(setting(cm_per_pixel));
+        return raw_recount(threshold, background, dont_cache) * SQR(cm_per_pixel);
     }
 
     float Blob::raw_recount(int32_t threshold, const Background& background, bool dont_cache) {
@@ -1043,7 +1044,8 @@ std::unique_ptr<PixelArray_t> Blob::calculate_pixels(cmn::InputInfo input, cmn::
     }
 
     float Blob::recount(int32_t threshold) const {
-        return raw_recount(threshold) * SQR(setting(cm_per_pixel));
+        const Float2_t cm_per_pixel = setting(cm_per_pixel);
+        return raw_recount(threshold) * SQR(cm_per_pixel);
     }
     
     template<OutputInfo output, DifferenceMethod method>
@@ -1884,6 +1886,11 @@ bool Blob::empty() const {
 }
     
     std::string Blob::toStr() const {
-        return "pv::Blob<" + Meta::toStr(blob_id()) + " " + Meta::toStr(bounds().pos() + bounds().size() * 0.5) + " " + Meta::toStr(_pixels ? _pixels->size() * SQR(setting(cm_per_pixel)) : -1) + ">";
+        Float2_t area = -1;
+        if(_pixels) {
+            const Float2_t cm_per_pixel = setting(cm_per_pixel);
+            area = _pixels->size() * SQR(cm_per_pixel);
+        }
+        return "pv::Blob<" + Meta::toStr(blob_id()) + " " + Meta::toStr(bounds().pos() + bounds().size() * 0.5) + " " + Meta::toStr(area) + ">";
     }
 }

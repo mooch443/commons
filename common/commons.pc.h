@@ -332,6 +332,8 @@ inline void set_thread_name(const std::string& name) {
             );
         }
     }
+#elif defined(__EMSCRIPTEN__)
+    UNUSED(name);
 #endif
 }
 
@@ -346,7 +348,9 @@ inline std::string WStringToString(const std::wstring& wstr)
 #endif
 
 inline std::string get_thread_name() {
-#if !defined(WIN32) && !defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__)
+    return "<unnamed>";
+#elif !defined(WIN32)
     char buffer[1024];
     pthread_getname_np(pthread_self(), buffer, sizeof(buffer));
     return std::string(buffer);
@@ -365,7 +369,10 @@ inline std::string get_thread_name() {
 }
 
 inline std::string get_thread_name(auto id) {
-#if !defined(WIN32) && !defined(__EMSCRIPTEN__)
+#if defined(__EMSCRIPTEN__)
+    UNUSED(id);
+    return "<unnamed>";
+#elif !defined(WIN32)
     char buffer[1024];
     pthread_getname_np(id, buffer, sizeof(buffer));
     return std::string(buffer);

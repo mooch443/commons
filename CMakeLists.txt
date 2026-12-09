@@ -106,6 +106,7 @@ option(COMMONS_BUILD_PNG "Build the bundled libpng instead of using the environm
 option(COMMONS_BUILD_ZIP "Build the bundled libzip instead of using the environment provider" ON)
 option(COMMONS_BUILD_EXAMPLES "Build commons examples" OFF)
 option(COMMONS_FOR_JS "Build commons for JavaScript/WebAssembly" OFF)
+option(COMMONS_BUILD_LAYOUT_PREVIEW "Build the VS Code WebAssembly layout preview" OFF)
 option(COMMONS_BUILD_ZLIB "Build the bundled zlib instead of using the environment provider" ON)
 option(COMMONS_BUILD_OPENCV "Build the bundled OpenCV instead of using the environment provider" ON)
 option(COMMONS_CONDA_PACKAGE_INSTALL "Build commons as part of the Conda package" OFF)
@@ -216,7 +217,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "^(Apple)?Clang$")
     endif()
     # Apple's linker still errors on undefined symbols by default. Avoid
     # passing the now-deprecated explicit "-undefined error" spelling.
-    if(NOT APPLE)
+    if(NOT APPLE AND NOT EMSCRIPTEN)
         if(NOT CMAKE_EXE_LINKER_FLAGS MATCHES "-Wl,--no-undefined")
             set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--no-undefined")
         endif()
@@ -242,6 +243,14 @@ if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten") #-pthread
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -pthread")
     set(CMAKE_CONFIGURATION_TYPES "Release" FORCE)
     #set(CMAKE_CONFIGURATION_TYPES Debug;Release FORCE)
+endif()
+
+if(COMMONS_BUILD_LAYOUT_PREVIEW)
+    if(NOT EMSCRIPTEN OR NOT COMMONS_FOR_JS OR NOT COMMONS_BUILD_EXAMPLES)
+        message(FATAL_ERROR "The layout preview requires Emscripten, COMMONS_FOR_JS, and COMMONS_BUILD_EXAMPLES.")
+    endif()
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fexceptions>")
+    add_link_options(-fexceptions)
 endif()
 
 set(ORIGINAL_CXX_FLAGS ${CMAKE_CXX_FLAGS})
@@ -1166,7 +1175,7 @@ if(COMMONS_BUILD_ZLIB)
     endif()
 
     set(_zlib_install_byproducts)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_GENERATOR MATCHES "^Ninja")
+    if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR EMSCRIPTEN) AND CMAKE_GENERATOR MATCHES "^Ninja")
         set(_zlib_install_byproducts INSTALL_BYPRODUCTS "${ZLIB_LIBRARY}")
     endif()
     
@@ -1278,7 +1287,7 @@ if(COMMONS_BUILD_ZIP)
     endif()
 
     set(_libzip_install_byproducts)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_GENERATOR MATCHES "^Ninja")
+    if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR EMSCRIPTEN) AND CMAKE_GENERATOR MATCHES "^Ninja")
         set(_libzip_install_byproducts INSTALL_BYPRODUCTS "${LIBZIP_LIBRARY}")
     endif()
     
@@ -1308,7 +1317,7 @@ if(COMMONS_BUILD_ZIP)
     
     if(COMMONS_BUILD_ZLIB)
         add_dependencies(libzip Z_LIB)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_GENERATOR MATCHES "^Ninja")
+        if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR EMSCRIPTEN) AND CMAKE_GENERATOR MATCHES "^Ninja")
             ExternalProject_Add_StepDependencies(libzip configure Z_LIB)
         endif()
     endif()
@@ -1358,7 +1367,7 @@ if(COMMONS_BUILD_PNG)
     endif()
 
     set(_libpng_install_byproducts)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_GENERATOR MATCHES "^Ninja")
+    if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR EMSCRIPTEN) AND CMAKE_GENERATOR MATCHES "^Ninja")
         set(_libpng_install_byproducts INSTALL_BYPRODUCTS
             "${png_install_dir}/lib/libpng16$<IF:$<CONFIG:Debug>,d,>.a")
     endif()
@@ -1381,7 +1390,7 @@ if(COMMONS_BUILD_PNG)
 
     if(COMMONS_BUILD_ZLIB)
         add_dependencies(libpng_custom Z_LIB)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_GENERATOR MATCHES "^Ninja")
+        if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR EMSCRIPTEN) AND CMAKE_GENERATOR MATCHES "^Ninja")
             ExternalProject_Add_StepDependencies(libpng_custom configure Z_LIB)
         endif()
     endif()
@@ -1525,8 +1534,8 @@ if(COMMONS_BUILD_OPENCV)
     message(STATUS "Building OpenCV...")
     message(STATUS "Current NASM = ${CMAKE_ASM_NASM_COMPILER}")
     
-    if(UNIX)
-        get_filename_component(PKG_CONFIG_PATH ${AVCODEC_LIBRARY} DIRECTORY)
+    if(UNIX AND WITH_FFMPEG)
+        get_filename_component(PKG_CONFIG_PATH "${AVCODEC_LIBRARY}" DIRECTORY)
         
         set(CMAKE_PREFIX_PATH ${CMAKE_PREFIX_PATH} $ENV{PKG_CONFIG_PATH})
         set(ENV{PKG_CONFIG_PATH} "${PKG_CONFIG_PATH}/pkgconfig:$ENV{PKG_CONFIG_PATH}")
@@ -1606,6 +1615,7 @@ if(COMMONS_BUILD_OPENCV)
             -DENABLE_PRECOMPILED_HEADERS=${OPENCV_USE_PCH}
             -DBUILD_opencv_highgui=ON
             -DBUILD_opencv_dnn:BOOL=OFF 
+            -DBUILD_opencv_gapi:BOOL=OFF
             -DBUILD_opencv_ml:BOOL=OFF
             -DWITH_VA:BOOL=ON
             -DBUILD_opencv_video=ON
@@ -1649,7 +1659,7 @@ if(COMMONS_BUILD_OPENCV)
             -DBUILD_opencv_ximgproc=OFF 
             -DBUILD_opencv_xobjdetect=OFF 
             -DBUILD_opencv_xphoto=OFF
-            -DWITH_FFMPEG:BOOL=TRUE
+            -DWITH_FFMPEG:BOOL=${WITH_FFMPEG}
             -DOPENCV_FFMPEG_USE_FIND_PACKAGE=ON
             -DBUILD_DOCS=OFF
             -DBUILD_EXAMPLES:BOOL=FALSE
@@ -1822,13 +1832,13 @@ endif()
 
     if(TARGET libpng_custom)
         add_dependencies(CustomOpenCV libpng_custom)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_GENERATOR MATCHES "^Ninja")
+        if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR EMSCRIPTEN) AND CMAKE_GENERATOR MATCHES "^Ninja")
             ExternalProject_Add_StepDependencies(CustomOpenCV configure libpng_custom)
         endif()
     endif()
     if(TARGET Z_LIB)
         add_dependencies(CustomOpenCV Z_LIB)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_GENERATOR MATCHES "^Ninja")
+        if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR EMSCRIPTEN) AND CMAKE_GENERATOR MATCHES "^Ninja")
             ExternalProject_Add_StepDependencies(CustomOpenCV configure Z_LIB)
         endif()
     endif()
@@ -1850,7 +1860,7 @@ endif()
     set(OpenCV_LIB_PATH "")
     if (${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
         set(OpenCV_LIBS opencv_core opencv_imgproc opencv_imgcodecs opencv_flann opencv_photo opencv_video opencv_videoio opencv_highgui opencv_features2d opencv_calib3d)
-        set(OpenCV_LIBS ${OpenCV_LIBS} opencv_core opencv_gapi libwebp ade ${FFMPEG_LIBRARIES})
+        set(OpenCV_LIBS ${OpenCV_LIBS} opencv_core libjpeg-turbo libwebp ${FFMPEG_LIBRARIES})
     elseif(WIN32)
         math (EXPR MSVC_TOOLSET_MAJOR "${MSVC_VERSION}/10")
         message(STATUS "CMAKE_GENERATOR_TOOLSET ${MSVC_TOOLSET_MAJOR} ${CMAKE_GENERATOR} ${OpenCV_RUNTIME}")
@@ -1992,11 +2002,15 @@ else()
     target_compile_definitions(Commons::HTTPD INTERFACE WITH_MHD=false)
 endif()
 
-find_package(ICU REQUIRED COMPONENTS uc i18n)
-
 add_library(commons_icu INTERFACE)
-target_link_libraries(commons_icu INTERFACE ${ICU_LIBRARIES})
-target_include_directories(commons_icu INTERFACE ${ICU_INCLUDE_DIRS})
+if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+    target_compile_options(commons_icu INTERFACE --use-port=icu)
+    target_link_options(commons_icu INTERFACE --use-port=icu)
+else()
+    find_package(ICU REQUIRED COMPONENTS uc i18n)
+    target_link_libraries(commons_icu INTERFACE ${ICU_LIBRARIES})
+    target_include_directories(commons_icu INTERFACE ${ICU_INCLUDE_DIRS})
+endif()
 set_target_properties(commons_icu PROPERTIES EXPORT_NAME ICU)
 add_library(Commons::ICU ALIAS commons_icu)
 

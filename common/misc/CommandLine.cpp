@@ -69,6 +69,9 @@ void CommandLine::init(int argc, char **argv, bool no_autoload_settings, const s
         _settings_keys.clear();
         
         _launch_dir = file::cwd();
+#if defined(__EMSCRIPTEN__)
+        _wd = _launch_dir;
+#else
         _wd = Path(argv[0]).remove_filename();
         
         const size_t bufSize = PATH_MAX + 1;
@@ -120,6 +123,7 @@ void CommandLine::init(int argc, char **argv, bool no_autoload_settings, const s
                 _wd = wd.absolute();
             }
         }
+#endif
 #endif
         
         SETTING(wd) = _wd;

@@ -131,16 +131,16 @@ using Cell = Layout;
 using Row = Layout;
 
 auto cell = []<typename... T>(T... objects) {
-    auto ptr = Layout::Make<Cell>(std::forward<T>(objects)...);
-    ptr.template to<Cell>()->set(LineClr{Cyan});
-    ptr.template to<Cell>()->set_name("Cell");
+    auto ptr = Layout::Make<Cell>(std::forward<T>(objects)...)();
+    ptr->set(LineClr{Cyan});
+    ptr->set_name("Cell");
     return ptr;
 };
 auto row = []<typename... T>(T... objects) {
     Objects rowObjects;
     // Use a fold expression to expand the parameter pack
     ([&](auto&& arg) {
-        if constexpr (std::is_same_v<decltype(arg), Objects>) {
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(arg)>, Objects>) {
             // If the argument is of type Objects, encapsulate it in a Cell
             rowObjects.push_back(cell(std::forward<decltype(arg)>(arg)));
         } else {
@@ -148,19 +148,19 @@ auto row = []<typename... T>(T... objects) {
             rowObjects.push_back(cell(Objects{std::forward<decltype(arg)>(arg)}));
         }
     }(objects), ...);
-    auto ptr = Layout::Make<Row>(rowObjects);
-    ptr.to<Row>()->set(LineClr{Yellow});
-    ptr.to<Row>()->set_name("Row");
+    auto ptr = Layout::Make<Row>(std::move(rowObjects))();
+    ptr->set(LineClr{Yellow});
+    ptr->set_name("Row");
     return ptr;
 };
 auto horizontal = []<typename... T>(T... objects) {
-    auto ptr = Layout::Make<HorizontalLayout>(Objects{std::forward<T>(objects)...});
-    ptr.to<HorizontalLayout>()->set(LineClr{Purple});
-    ptr.to<HorizontalLayout>()->set_name("Horizontal");
+    auto ptr = Layout::Make<HorizontalLayout>(Objects{std::forward<T>(objects)...})();
+    ptr->set(LineClr{Purple});
+    ptr->set_name("Horizontal");
     return ptr;
 };
 auto circle = []<typename... T>(T... objects) {
-    return Layout::Make<Rect>(std::forward<T>(objects)...);
+    return Layout::Make<Rect>(std::forward<T>(objects)...)();
 };
 
 // Overload for `+` to combine objects in a Row
@@ -214,6 +214,8 @@ void print_layout_structure(Drawable* layout, int level = 0) {
 }
 
 int main(int argc, char**argv) {
+    file::DataLocation::create();
+    GlobalSettings::create();
     CommandLine::init(argc, argv);
     
     file::DataLocation::register_path("app", [](const Configuration&, file::Path input) {
@@ -385,8 +387,17 @@ int main(int argc, char**argv) {
     SETTING(track_size_filter) = std::vector<float>{};
     SETTING(image_width) = int(1024);
     SETTING(region_model) = file::Path();
+    SETTING(gui_frame) = Frame_t(0);
+    SETTING(gui_run) = false;
     
-    GlobalSettings::map().set_print_by_default(true);
+    GlobalSettings::write([](Configuration& config) {
+        config.values.set_print_by_default(true);
+        config.docs["app_name"] = "Name displayed by the demo.";
+        config.docs["patharray"] = "Example file paths or patterns.";
+        config.docs["track_size_filter"] = "Example list of object sizes.";
+        config.docs["region_model"] = "Example region model path.";
+        config.docs["gui_frame"] = "Selected frame in the demo data.";
+    });
     
     dyn::Modules::add(Modules::Module{
         ._name = "draggable",
@@ -418,6 +429,7 @@ int main(int argc, char**argv) {
         tmp["id"] = i;
         tmp["type"] = "ocelot";
         tmp["tracked"] = bool(i % 2 == 0);
+        tmp["visible"] = bool(i % 2 == 0);
         tmp["p"] = float(i) / float(3);
         tmp["px"] = 100;
         _data.push_back(std::move(tmp));
@@ -485,12 +497,43 @@ int main(int argc, char**argv) {
                 .path = file::DataLocation::parse("app", "test_gui.json"),
                 .context = [&](){
                     dyn::Context context;
-                    context.actions = { ActionFunc("QUIT", [&](Action) { terminate = true; }) };
+                    context.actions = {
+                        ActionFunc("QUIT", [&](Action) { terminate = true; }),
+                        ActionFunc("set", [](const Action& action) {
+                            if(action.parameters.size() != 2
+                               || action.first() != "gui_run"
+                               || not is_in(action.last(), "true", "false"))
+                            {
+                                FormatWarning("Expected set:gui_run:true or set:gui_run:false, got ", action, ".");
+                                return;
+                            }
+                            SETTING(gui_run) = action.last() == "true";
+                        }),
+                        ActionFunc("open_recent", [&_data](const Action& action) {
+                            if(action.parameters.size() != 1) {
+                                FormatWarning("Expected a demo fish row index, got ", action, ".");
+                                return;
+                            }
+
+                            const auto& row = action.first();
+                            size_t index{};
+                            if(const auto [end, error] = std::from_chars(row.data(), row.data() + row.size(), index);
+                               error != std::errc{} || end != row.data() + row.size() || index >= _data.size())
+                            {
+                                FormatWarning("Invalid demo fish row index in ", action, ".");
+                                return;
+                            }
+                            Print("Selected demo fish ", _data[index].at("name").value<std::string>());
+                        })
+                    };
                     context.variables = {
                         VarFunc("list_var", [](const VarProps&) -> auto& { return fishes; }),
                         VarFunc("isFalse", [](const VarProps&) { return false; }),
                         VarFunc("isTrue", [](const VarProps&) { return true; }),
-                        VarFunc("global", [](const VarProps&) -> auto& { return GlobalSettings::map(); })
+                        VarFunc("add", [](const VarProps&) { return true; }),
+                        VarFunc("path", [](const VarProps&) { return file::Path("example.mp4"); }),
+                        VarFunc("window_size", [&graph](const VarProps&) { return Size2(graph.width(), graph.height()); }),
+                        VarFunc("video_length", [](const VarProps&) { return 5000; })
                     };
                     return context;
                 }(),

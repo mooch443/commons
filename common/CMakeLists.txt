@@ -8,6 +8,11 @@ set(HDRS ${COMMONS_PUBLIC_HEADERS})
 set(SRCS ${COMMONS_CPP_SOURCES})
 set(COMMONS_MODULE_FILES ${COMMONS_MODULE_INTERFACE_UNITS})
 
+if(COMMONS_FOR_JS AND NOT WITH_FFMPEG)
+    list(REMOVE_ITEM SRCS video/FFmpegVideoCapture.cpp video/VideoSource.cpp)
+    list(REMOVE_ITEM HDRS video/FFmpegVideoCapture.h video/VideoSource.h)
+endif()
+
 if(TREX_ENABLE_SHARED_INTERNAL_LIBS)
     set(COMMONS_LIBRARY_TYPE SHARED)
 else()

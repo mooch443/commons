@@ -8,9 +8,32 @@ add_executable(
 target_include_directories(test_gui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common)
 target_link_libraries(test_gui Commons::Gui)
 
+if(PROJECT_IS_TOP_LEVEL)
+    set(example_fonts ${PROJECT_SOURCE_DIR}/fonts)
+else()
+    set(example_fonts ${CMAKE_SOURCE_DIR}/src/fonts)
+endif()
+set(COMMONS_EXAMPLE_FONTS "${example_fonts}" CACHE PATH "Directory containing the example GUI fonts")
+
 if(COMMONS_FOR_JS)
-    set_target_properties(test_gui PROPERTIES LINK_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --preload-file fonts -s ALLOW_MEMORY_GROWTH=1") #--embed-file ${CMAKE_CURRENT_SOURCE_DIR}/../@fonts/Quicksand-.ttf")
+    configure_file("${PROJECT_SOURCE_DIR}/page.html" "${CMAKE_CURRENT_BINARY_DIR}/test_gui.html" COPYONLY)
+    target_link_options(test_gui PRIVATE
+        "SHELL:--preload-file \"${COMMONS_EXAMPLE_FONTS}@/fonts\""
+        "SHELL:--preload-file \"${CMAKE_CURRENT_SOURCE_DIR}/test_gui.json@/test_gui.json\"")
     target_compile_options(test_gui PRIVATE -pthread)
+endif()
+
+if(COMMONS_BUILD_LAYOUT_PREVIEW)
+    add_executable(layout_preview layout_preview.cpp)
+    target_link_libraries(layout_preview PRIVATE Commons::Gui)
+    set(layout_preview_image "${CMAKE_CURRENT_SOURCE_DIR}/layout_preview_image.png")
+    set_property(TARGET layout_preview APPEND PROPERTY LINK_DEPENDS "${layout_preview_image}")
+    target_link_options(layout_preview PRIVATE
+        -g0
+        -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_preview_set_layout,_preview_set_setting
+        -sEXPORTED_RUNTIME_METHODS=HEAPU8
+        "SHELL:--preload-file \"${COMMONS_EXAMPLE_FONTS}@/fonts\""
+        "SHELL:--preload-file \"${layout_preview_image}@/layout-preview-image.png\"")
 endif()
 
 add_executable(
@@ -136,10 +159,6 @@ function(copy_resources EXEC_NAME FILES)
     endforeach()
 endfunction()
 
-set(RESOURCE_COPY_FILES
-    ${CMAKE_SOURCE_DIR}/src/fonts
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_gui.json
-)
-
+set(RESOURCE_COPY_FILES ${COMMONS_EXAMPLE_FONTS} ${CMAKE_CURRENT_SOURCE_DIR}/test_gui.json)
 copy_resources(test_gui "${RESOURCE_COPY_FILES}")
 copy_resources(simple_gui "${RESOURCE_COPY_FILES}")

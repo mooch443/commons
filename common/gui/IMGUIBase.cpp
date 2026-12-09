@@ -23,10 +23,6 @@
 #include <misc/GlobalSettings.h>
 #include <file/DataLocation.h>
 
-#if defined(__EMSCRIPTEN__)
-#include <emscripten/fetch.h>
-#endif
-
 #if GLFW_VERSION_MAJOR <= 3 && GLFW_VERSION_MINOR <= 2
 #define GLFW_HAVE_MONITOR_SCALE false
 #if !defined(__EMSCRIPTEN__)
@@ -842,10 +838,6 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
                 if (no > 0)
                     config.MergeMode = false;
                 auto full = path.str() + suffix + ".ttf";
-#if defined(__EMSCRIPTEN__)
-                GUIPrint("Loading font...");
-                auto ptr = io.Fonts->AddFontFromMemoryTTF((void*)font_data.data(), font_data.size() * sizeof(decltype(font_data)::value_type), base_scale * im_font_scale * scale, &config);
-#else
                 static const ImWchar all_ranges[] = {
                     // Range from Basic Latin to Cyrillic Supplement
                     0x0020, 0x00FF,  // ö
@@ -883,7 +875,6 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
                 };
 
                 auto ptr = io.Fonts->AddFontFromFileTTF(full.c_str(), base_font_scale * im_font_scale * scale, &config, all_ranges); //add_all_ranges ? all_ranges : io.Fonts->GetGlyphRangesCyrillic());
-#endif
                 if (!ptr) {
                     FormatWarning("Cannot load font ", path.str()," with index ",config.FontNo,". {CWD=", file::cwd(),"}");
                     ptr = io.Fonts->AddFontDefault();
@@ -942,7 +933,12 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
             auto base = base_pointers.at(window);
             
             Event e(EventType::KEY);
+#if defined(__EMSCRIPTEN__)
+            // Emscripten's GLFW supplies key codes here and characters through the text callback.
+            const char* name = nullptr;
+#else
             const char* name = key < GLFW_KEY_ESCAPE ? glfwGetKeyName(key, scancode) : nullptr;
+#endif
             e.key = detail::translate_glfw_key_event(
                 key, scancode, action, mods, name, base->_pressed_key_codes);
             

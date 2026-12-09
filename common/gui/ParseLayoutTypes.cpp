@@ -1491,7 +1491,7 @@ Layout::Ptr LayoutContext::create_object<LayoutType::condition>()
                 .variable = pattern::UnresolvedStringPattern::prepare(obj.at("var").get<std::string>()),
                 .__if = child,
                 .__else = obj.contains("else") ? obj.at("else") : nullptr,
-                ._assigned_hash = hash//,
+                ._assigned_hash = static_cast<size_t>(hash)//,
                 //._state = std::move(copy)
             }));
         }

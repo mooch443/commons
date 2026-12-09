@@ -15,11 +15,6 @@
 //#define COMMONS_COUNT_OBJECTS true
 #endif
 
-#if defined(__EMSCRIPTEN__)
-#include <emscripten/fetch.h>
-#include <file/DataLocation.h>
-#endif
-
 #if COMMONS_HAS_OPENGL || defined(__EMSCRIPTEN__)
 #include "GLImpl.h"
 #endif
@@ -129,16 +124,6 @@ namespace cmn::gui {
         std::mutex _mutex;
         std::queue<std::function<void()>> _exec_main_queue;
 
-#if defined(__EMSCRIPTEN__)
-        static void downloadSuccess(emscripten_fetch_t* fetch);
-        static void downloadFailed(emscripten_fetch_t* fetch);
-
-        std::condition_variable _download_variable;
-        std::mutex _download_mutex;
-        std::atomic_bool _download_finished;
-        std::vector<char >font_data;
-#endif
-        
         void draw_loop();
         bool new_frame_function();
         
@@ -170,12 +155,6 @@ namespace cmn::gui {
             
             _platform = std::shared_ptr<impl_t>(ptr);
 
-#if defined(__EMSCRIPTEN__)
-            file::Path path("fonts/Quicksand.ttf");
-            if(file::DataLocation::is_registered("app"))
-                path = file::DataLocation::parse("app", path);
-            font_data = path.retrieve_data();
-#endif
             init(title);
         }
         
