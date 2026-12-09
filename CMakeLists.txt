@@ -119,7 +119,7 @@ option(COMMONS_DISPATCHER_REQUIRE_EXPLICIT_INSTANCE "Require explicit dispatcher
 option(COMMONS_SPLIT_SHARED_LIBS "Build commons as separate shared libraries per layer when shared internal libs are enabled." OFF)
 option(NO_PUT_TIME "Disables std::put_time usage" OFF)
 option(OPENCV_EXTRA_FLAGS "OpenCV extra CMake flags" "")
-option(COMMONS_NO_PYTHON "Disable Python support" OFF)
+option(COMMONS_NO_PYTHON "Disable Python support" ${EMSCRIPTEN})
 set(OPENCV_EXTRA_FLAGS "")
 
 if(MSVC AND NOT _commons_msvc_runtime_inherited)
@@ -598,8 +598,7 @@ endif()
 #    FINDING      P Y T H O N
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-#if(NOT COMMONS_NO_PYTHON)
-if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+if(NOT COMMONS_NO_PYTHON)
     #if(CONDA_PREFIX AND NOT Python_ROOT_DIR)
         message(STATUS "Using conda prefix = ${CONDA_PREFIX} to find Python.")
         set(Python_ROOT_DIR "${CONDA_PREFIX}")
@@ -1709,14 +1708,16 @@ if(COMMONS_BUILD_OPENCV)
 else()
     set(OPENCV_CXX_FLAGS "${OPENCV_CXX_FLAGS} -D'NS_FORMAT_ARGUMENT(A)=' -D_Nullable_result=_Nullable")
     set(OPENCV_C_FLAGS "${OPENCV_C_FLAGS} -D'NS_FORMAT_ARGUMENT(A)=' -D_Nullable_result=_Nullable")
-    execute_process(
-    COMMAND "${PYTHON_EXECUTABLE}" -c "if True:
+    if(NOT COMMONS_NO_PYTHON)
+        execute_process(
+            COMMAND "${PYTHON_EXECUTABLE}" -c "if True:
         from distutils import sysconfig as sc
         print(sc.get_python_lib(prefix='', plat_specific=True))"
             OUTPUT_VARIABLE PYTHON_SITE
             OUTPUT_STRIP_TRAILING_WHITESPACE)
-    file(TO_CMAKE_PATH "${Python_ROOT_DIR}/${PYTHON_SITE}" PYTHON_SITE)
-    message(STATUS "Python site-packages directory is ${PYTHON_SITE}")
+        file(TO_CMAKE_PATH "${Python_ROOT_DIR}/${PYTHON_SITE}" PYTHON_SITE)
+        message(STATUS "Python site-packages directory is ${PYTHON_SITE}")
+    endif()
     
     set(OPENCV_CMAKE_ARGS
             -DCMAKE_ASM_NASM_COMPILER:FILEPATH=${CMAKE_ASM_NASM_COMPILER}
