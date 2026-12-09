@@ -4,6 +4,7 @@
 #include <gui/GUITaskQueue.h>
 #include <gui/IMGUIBase.h>
 #include <gui/LabeledField.h>
+#include <gui/ParseLayoutTypes.h>
 #include <gui/dyn/Action.h>
 #include <gui/dyn/ParseText.h>
 #include <gui/types/Combobox.h>
@@ -21,8 +22,65 @@ namespace {
 constexpr auto layout_file = "/layout-preview.jsonc";
 constexpr auto pending_file = "/layout-preview.pending";
 constexpr auto sample_image = "/layout-preview-image.png";
+constexpr auto sample_video = "/layout-preview-video.png";
 constexpr auto parameter_picker = "preview-parameter-picker";
 constexpr auto image_module = "preview-sample-image";
+
+class PreviewVideo final : public Entangled {
+    ExternalImage _image;
+    Timer _clock;
+    size_t _frame{0};
+    double _frame_seconds{0.1};
+
+    static const std::vector<Image::Ptr>& frames() {
+        static const auto decoded = [] {
+            auto sheet = cv::imread(sample_video, cv::IMREAD_COLOR);
+            // The sheet contains consecutive 16:9 frames in one row.
+            const auto width = sheet.rows * 16 / 9;
+            if(sheet.empty() || width == 0 || sheet.cols % width != 0)
+                throw InvalidArgumentException("Could not load the bundled preview animation.");
+
+            cv::cvtColor(sheet, sheet, cv::COLOR_BGR2RGBA);
+            std::vector<Image::Ptr> frames;
+            for(int x = 0; x < sheet.cols; x += width)
+                frames.emplace_back(Image::Make(sheet(cv::Rect(x, 0, width, sheet.rows)).clone()));
+            return frames;
+        }();
+        return decoded;
+    }
+
+public:
+    PreviewVideo(double frame_seconds, double alpha) {
+        const auto& first = *frames().front();
+        _image.set_source(Image::Make(first));
+        set_size(Size2(640, 360));
+        set_frame_seconds(frame_seconds);
+        set_opacity(alpha);
+        set_animating(true);
+    }
+
+    void set_frame_seconds(double seconds) {
+        if(std::isfinite(seconds) && seconds > 0)
+            _frame_seconds = std::max(seconds, 1.0 / 120.0);
+    }
+
+    void set_opacity(double alpha) {
+        if(std::isfinite(alpha))
+            _image.set_color(White.multiply_alpha(static_cast<float>(std::clamp(alpha, 0.0, 1.0))));
+    }
+
+    void update() override {
+        const auto& sequence = frames();
+        const auto frame = static_cast<size_t>(std::floor(std::fmod(
+            std::max(0.0, _clock.elapsed()) / _frame_seconds, static_cast<double>(sequence.size()))));
+        if(_frame != frame) {
+            _image.update_with(*sequence.at(frame));
+            _frame = frame;
+        }
+        _image.set_scale(Vec2(width() / _image.width(), height() / _image.height()));
+        OpenContext([this] { advance_wrap(_image); });
+    }
+};
 
 struct Document {
     uint32_t revision;
@@ -168,6 +226,9 @@ void PreviewLayout::prepare(glz::generic& node, bool controls) {
             }
             object.erase("path");
             add_module(image_module);
+        } else if(is_in(type, "video", "processed_video", "preprocessed_video")) {
+            control->second = std::string("video");
+            object.erase("path");
         } else if(type == "settings") {
             const auto name = var != object.end() && var->second.is_string()
                 ? var->second.get<std::string>() : std::string{};
@@ -871,6 +932,27 @@ int main(int argc, char** argv) {
             object.to<ExternalImage>()->set_source(Image::Make(*image));
         }
     });
+    preview.layout.context.custom_elements["video"] = std::make_unique<CustomElement>(
+        "video",
+        [](LayoutContext& layout) -> Layout::Ptr {
+            const auto frame_seconds = layout.get(0.1, "frame_seconds");
+            const auto alpha = layout.get(1.0, "alpha");
+            return Layout::Ptr(new PreviewVideo(frame_seconds, alpha));
+        },
+        [](Layout::Ptr& object, const Context& context, State& state, PatternMapType& patterns) {
+            auto* video = object.to<PreviewVideo>();
+            if(auto frame_seconds = patterns.find("frame_seconds");
+               frame_seconds != patterns.end())
+            {
+                video->set_frame_seconds(Meta::fromStr<double>(frame_seconds->second.realize(context, state)));
+            }
+            if(auto alpha = patterns.find("alpha");
+               alpha != patterns.end())
+            {
+                video->set_opacity(Meta::fromStr<double>(alpha->second.realize(context, state)));
+            }
+            return false;
+        });
 
     IMGUIBase base("Commons Layout Preview", Size2{1024, 800},
         [&window](DrawStructure& graph) {

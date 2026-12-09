@@ -101,7 +101,7 @@
         // Load the wasm file with Fetch APIs.
         function onBodyLoad() {
             if (!window.crossOriginIsolated) {
-                startupFailed("This demo needs a cross-origin-isolated page for WebAssembly threads. Serve it with emrun and open the localhost URL.");
+                startupFailed("This demo needs a cross-origin-isolated page for WebAssembly threads. On a web server, open it over HTTPS and check for Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp. For local testing, serve it with emrun and open the localhost URL.");
                 return;
             }
 
