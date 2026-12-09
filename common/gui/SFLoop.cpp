@@ -1,6 +1,10 @@
 #include "SFLoop.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+
+EM_ASYNC_JS(void, wait_for_browser_frame, (), {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+});
 #endif
 #include <misc/GlobalSettings.h>
 #include <gui/DrawBase.h>
@@ -23,7 +27,7 @@ namespace cmn::gui {
         
         while (!_do_terminate && !_please_end) {
 #ifdef __EMSCRIPTEN__
-            emscripten_sleep(16);
+            wait_for_browser_frame();
 #endif
             tf::show();
             

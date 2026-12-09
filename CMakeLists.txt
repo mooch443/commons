@@ -729,17 +729,18 @@ endif()
 
 set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH};${CMAKE_CURRENT_SOURCE_DIR}/src/commons/CMakeModules" )
 
+set(dialogs_git_tag 1b2bcc28b6cf78be514905f7932886e62303c347)
+set(dialogs_update_disconnected 1)
 if(EMSCRIPTEN)
-    set(dialogs_patch PATCH_COMMAND ${GIT_EXECUTABLE} apply
-        "${CMAKE_CURRENT_SOURCE_DIR}/dialogs_emscripten.diff")
+    set(dialogs_git_tag e381b1fa18696f7c12f36661340ca7531031a590)
+    set(dialogs_update_disconnected 0)
 endif()
 FetchContent_Declare(
     dialogs
-    ${dialogs_patch}
     GIT_REPOSITORY https://github.com/mooch443/portable-file-dialogs.git
-    GIT_TAG 1b2bcc28b6cf78be514905f7932886e62303c347
+    GIT_TAG ${dialogs_git_tag}
     GIT_PROGRESS TRUE
-    UPDATE_DISCONNECTED 1
+    UPDATE_DISCONNECTED ${dialogs_update_disconnected}
 )
 
 FetchContent_MakeAvailable(dialogs)
