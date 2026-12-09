@@ -137,7 +137,6 @@ int main(int argc, char**argv) {
                         // e.g. printed out or looped through within
                         // the json
                         VarFunc("list_var", [](const VarProps&) -> std::vector<std::shared_ptr<VarBase_t>>&{ return list; }),
-                        VarFunc("global", [](const VarProps&) -> sprite::Map& { return GlobalSettings::map(); }),
                         VarFunc("isTrue", [](const VarProps&) { return true; }),
                         VarFunc("add", [](const VarProps&) { return true; }),
                         VarFunc("path", [](const VarProps&) { return file::Path("Herakles"); }),
@@ -158,9 +157,9 @@ int main(int argc, char**argv) {
                         ActionFunc("set", [&](Action a) {
                             if(a.parameters.size() < 2)
                                 throw InvalidArgumentException("Not enough arguments for set:name: ", a);
-                            if(not GlobalSettings::has(a.parameters.at(0)))
+                            if(not GlobalSettings::has_value(a.parameters.at(0)))
                                 throw InvalidArgumentException("Cannot find given parameter: ", a);
-                            GlobalSettings::map()[a.parameters.at(0)].get().set_value_from_string(a.parameters.at(1));
+                            GlobalSettings::write_value<NoType>(a.parameters.at(0)).get().set_value_from_string(a.parameters.at(1));
                         })
                     };
                     return context;
