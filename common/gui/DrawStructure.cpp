@@ -1095,7 +1095,11 @@ void DrawStructure::clear_event_exception_handler(std::source_location source) {
     }
 
 bool DrawStructure::_is_system_pressed() const {
-#ifdef __APPLE__
+#if defined(__EMSCRIPTEN__)
+    if(detail::uses_command_modifier())
+        return is_key_pressed(Codes::LSystem) || is_key_pressed(Codes::RSystem);
+    return is_key_pressed(Codes::LControl) || is_key_pressed(Codes::RControl);
+#elif defined(__APPLE__)
     return is_key_pressed(Codes::LSystem) || is_key_pressed(Codes::RSystem);
 #else
     return is_key_pressed(Codes::LControl) || is_key_pressed(Codes::RControl);

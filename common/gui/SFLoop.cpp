@@ -2,8 +2,8 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 
-EM_ASYNC_JS(void, wait_for_browser_frame, (), {
-    await new Promise(resolve => requestAnimationFrame(resolve));
+EM_JS(void, __asyncjs__wait_for_browser_frame, (), {
+    return Asyncify.handleAsync(() => new Promise(resolve => requestAnimationFrame(resolve)));
 });
 #endif
 #include <misc/GlobalSettings.h>
@@ -27,7 +27,7 @@ namespace cmn::gui {
         
         while (!_do_terminate && !_please_end) {
 #ifdef __EMSCRIPTEN__
-            wait_for_browser_frame();
+            __asyncjs__wait_for_browser_frame();
 #endif
             tf::show();
             

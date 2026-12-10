@@ -2,6 +2,12 @@
 #include <commons.pc.h>
 
 namespace cmn::gui {
+#ifdef __EMSCRIPTEN__
+    namespace detail {
+        bool uses_command_modifier();
+    }
+#endif
+
     namespace pointer {
         class Events {
             uint8_t _value;

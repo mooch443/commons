@@ -976,7 +976,10 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
             e.mbutton.y = Float2_t(ypos * io.DisplayFramebufferScale.y) * base->_dpi_scale;
             e.mbutton.button = GLFW_MOUSE_BUTTON_RIGHT == button ? 1 : 0;
             
-#ifdef __APPLE__
+#if defined(__EMSCRIPTEN__)
+            const int system_modifier = detail::uses_command_modifier()
+                ? GLFW_MOD_SUPER : GLFW_MOD_CONTROL;
+#elif defined(__APPLE__)
             constexpr int system_modifier = GLFW_MOD_SUPER;
 #else
             constexpr int system_modifier = GLFW_MOD_CONTROL;

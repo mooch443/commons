@@ -504,7 +504,13 @@ void DynamicGUI::reload(DrawStructure& graph) {
     }
     
     if(not read_file_future.valid()) {
-        read_file_future = std::async(std::launch::async,
+#ifdef __EMSCRIPTEN__
+        // The first layout is consumed in this frame, before the browser can service a worker.
+        const auto policy = first_load ? std::launch::deferred : std::launch::async;
+#else
+        constexpr auto policy = std::launch::async;
+#endif
+        read_file_future = std::async(policy,
              [this]() -> std::expected<std::tuple<DefaultSettings, glz::generic>, std::string>
              {
                 try {

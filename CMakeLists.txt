@@ -598,7 +598,16 @@ endif()
 #    FINDING      P Y T H O N
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-if(NOT COMMONS_NO_PYTHON)
+if(EMSCRIPTEN AND NOT COMMONS_NO_PYTHON)
+    # The interpreter runs generators on the build host. Only target headers and
+    # libpython may enter a Wasm compile or link command.
+    find_package(Python 3.11 EXACT COMPONENTS Development REQUIRED)
+    get_filename_component(python_libdir "${Python_LIBRARY}" DIRECTORY)
+    target_link_libraries(Python::Python INTERFACE "${python_libdir}/libmpdec.a" "${python_libdir}/libexpat.a" "${python_libdir}/libffi.a")
+    target_link_options(Python::Python INTERFACE -sUSE_BZIP2 -sUSE_ZLIB)
+    set(PYTHON_EXECUTABLE "${Python_EXECUTABLE}")
+    set(PYTHON_LIBRARY "${Python_LIBRARIES}")
+elseif(NOT COMMONS_NO_PYTHON)
     #if(CONDA_PREFIX AND NOT Python_ROOT_DIR)
         message(STATUS "Using conda prefix = ${CONDA_PREFIX} to find Python.")
         set(Python_ROOT_DIR "${CONDA_PREFIX}")
@@ -1798,6 +1807,10 @@ endif()
                 -DCMAKE_DEBUG_POSTFIX=
                 ${OPENCV_EXTRA_FLAGS})
 
+    if(EMSCRIPTEN AND NOT COMMONS_NO_PYTHON)
+        list(APPEND OPENCV_CMAKE_ARGS -DBUILD_opencv_python_bindings_generator=ON
+            -DOPENCV_SKIP_PYTHON_LOADER=ON "-DPYTHON_DEFAULT_EXECUTABLE=${Python_EXECUTABLE}")
+    endif()
     if(WIN32)
         list(APPEND OPENCV_CMAKE_ARGS
             -DVIDEOIO_PLUGIN_LIST=ffmpeg
