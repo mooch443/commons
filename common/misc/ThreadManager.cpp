@@ -1,5 +1,8 @@
 #include "ThreadManager.h"
 #include <misc/Path.h>
+#ifdef __EMSCRIPTEN__
+#include <misc/emscripten/WebContent.h>
+#endif
 
 namespace cmn {
 
@@ -94,6 +97,9 @@ void ThreadManager::addOnEndCallback(ThreadGroupId group, OnEndMethod onEndMetho
 }
 
 void ManagedThread::loop(const ThreadGroup &group, const ManagedThreadWrapper& thread) {
+#ifdef __EMSCRIPTEN__
+    WebContent::cancel_wait = &terminationSignal;
+#endif
     set_thread_name(utils::ShortenText(group.name+"::"+thread.name, 50));
 #ifndef NDEBUG
     thread_print("Starting loop ", group.name);

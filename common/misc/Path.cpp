@@ -23,10 +23,7 @@
 #include <sys/stat.h>
 
 #if defined(__EMSCRIPTEN__)
-#include <emscripten/bind.h>
-#include <emscripten/emscripten.h>
-#include <emscripten/html5.h>
-#include <emscripten/fetch.h>
+#include <misc/emscripten/WebContent.h>
 #endif
 
 namespace cmn::file {
@@ -96,7 +93,10 @@ fs::path checked_lexically_relative(const fs::path& path, const fs::path& base) 
     if(not relative.empty()
        && Path((base / relative).lexically_normal()) == Path(path.lexically_normal()))
     {
-        return relative;
+        if(not utils::endsWith(relative.string(), path.string()))
+            return relative;
+        else
+            return {};
     }
     return {};
 }
@@ -384,7 +384,11 @@ std::optional<Path> Path::lexically_relative(const Path &other) const {
             : checked_lexically_relative(fs::path(*this), fs::path(other));
         if(p.empty())
             return std::nullopt;
-        return Path(p);
+        if(not utils::endsWith(p.string(), str()))
+            return Path(p);
+        else
+            return std::nullopt;
+        
     } catch(const std::system_error&) {
         return std::nullopt;
     }
@@ -469,6 +473,10 @@ std::vector<std::string> Path::split() const {
     }
 
     bool Path::exists() const {
+#ifdef __EMSCRIPTEN__
+        if(WebContent::is_content_path(c_str()))
+            return file_exists(_str);
+#endif
         if (_stat_cache.exists.has_value())
             return _stat_cache.exists.value();
 
@@ -481,16 +489,10 @@ std::vector<std::string> Path::split() const {
     std::vector<char> Path::retrieve_data() const {
 #if defined(__EMSCRIPTEN__)
         if(str().starts_with("https://") || str().starts_with("http://")) {
-            void* buffer = nullptr;
-            int length = 0, error = 0;
-            emscripten_wget_data(c_str(), &buffer, &length, &error);
-            std::unique_ptr<void, decltype(&std::free)> owner(buffer, &std::free);
-            if(error)
-                throw U_EXCEPTION("Cannot download ", *this, ".");
-            if(length == 0)
-                return {};
-            auto begin = static_cast<const char*>(buffer);
-            return {begin, begin + length};
+            auto response = WebContent::http_get(c_str());
+            if(response.status < 200 || response.status >= 300)
+                throw U_EXCEPTION("Cannot download ", *this, " (HTTP ", response.status, ").");
+            return std::move(response.bytes);
         }
 #endif
         std::ifstream input(str(), std::ios::binary);
@@ -655,6 +657,12 @@ std::vector<std::string> Path::split() const {
     }
     
     bool Path::is_folder() const {
+#ifdef __EMSCRIPTEN__
+        if(WebContent::is_content_path(c_str())) {
+            struct stat info{};
+            return stat(c_str(), &info) == 0 && S_ISDIR(info.st_mode);
+        }
+#endif
         if (_stat_cache.is_folder.has_value() && not _stat_cache.too_old()) {
             return _stat_cache.is_folder.value();
         }
@@ -689,6 +697,12 @@ std::vector<std::string> Path::split() const {
     }
     
     bool Path::is_regular() const {
+#ifdef __EMSCRIPTEN__
+        if(WebContent::is_content_path(c_str())) {
+            struct stat info{};
+            return stat(c_str(), &info) == 0 && S_ISREG(info.st_mode);
+        }
+#endif
         if(empty())
             return false;
         

@@ -8,6 +8,7 @@
 #include <file/PathArray.h>
 #include <file/DataLocation.h>
 #include <gui/ParseLayoutTypes.h>
+#include <misc/AsyncDownloads.h>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/heap.h>
@@ -1801,6 +1802,9 @@ void Context::init() const {
 #else
                 return std::nullopt;
 #endif
+            }),
+            VarFunc("CURRENT_DOWNLOADS", [](const VarProps&) -> std::vector<AsyncDownloads::Download> {
+                return AsyncDownloads::downloads();
             }),
             VarFunc("pad_string", [](const VarProps& props) -> std::string {
                 if(props.parameters.size() < 2) {

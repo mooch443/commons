@@ -33,6 +33,24 @@ cmake ..
 make
 ```
 
+### Hosted files in Emscripten
+
+Call `commons_enable_web_content(target)` on the browser executable. After
+restoring its workspace, mount the hosted directory from the application's
+JavaScript startup code. The URL is relative to the edition's page.
+
+```js
+Module['mountWebContent']({
+    mountpoint: '/content', workspace: '/app/.content', cache: '/tmp/content-cache', url: './assets/'
+});
+```
+
+Place the workspace directory on the application's IDBFS mount to persist writes.
+File readers, including FFmpeg, can then open ordinary paths such as
+`/content/videos/fish.mp4`. Read `AsyncDownloads::downloads()` from
+`<misc/AsyncDownloads.h>` for a snapshot of active requests. Native builds
+return an empty snapshot.
+
 ## Example: Dynamic GUI
 
 Here is a simple example that demonstrates the use of dynamic GUI functionality in the Commons Library:

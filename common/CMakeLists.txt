@@ -6,6 +6,9 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/CommonsSources.cmake)
 
 set(HDRS ${COMMONS_PUBLIC_HEADERS})
 set(SRCS ${COMMONS_CPP_SOURCES})
+if(EMSCRIPTEN)
+    list(APPEND SRCS misc/emscripten/WebContent.cpp)
+endif()
 set(COMMONS_MODULE_FILES ${COMMONS_MODULE_INTERFACE_UNITS})
 
 if(COMMONS_FOR_JS AND NOT WITH_FFMPEG)
@@ -342,6 +345,19 @@ else()
     commons_link_layer_external_dependencies(commons_gui gui INTERFACE)
 
     set(COMMONS_ACTIVE_TARGETS commons)
+endif()
+
+if(EMSCRIPTEN)
+    function(commons_enable_web_content target)
+        set(web "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/misc/emscripten")
+        target_sources(${target} PRIVATE "${web}/content-syscalls.cpp")
+        target_link_options(${target} PRIVATE -sASYNCIFY -lidbfs.js -lproxyfs.js
+            "-Wl,--undefined=commons_download_begin" "SHELL:--pre-js \"${web}/web-content.js\"")
+        foreach(syscall openat stat64 lstat64 newfstatat faccessat rmdir unlinkat renameat mkdirat truncate64 chdir)
+            target_link_options(${target} PRIVATE "-Wl,--wrap=__syscall_${syscall}")
+        endforeach()
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${web}/web-content.js")
+    endfunction()
 endif()
 
 # Publish which target owns the precompiled header so consumer projects can

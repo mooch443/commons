@@ -210,6 +210,15 @@ namespace cmn::gui {
         void draw_element(const DrawOrder& order);
         void draw_rounded_clipped();
         void event(const gui::Event& e);
+#ifdef __EMSCRIPTEN__
+        std::vector<gui::Event> _browser_events;
+        void window_event(const gui::Event& e) {
+            // A GLFW callback can arrive while Asyncify is waiting for a frame or host I/O.
+            _browser_events.push_back(e);
+        }
+#else
+        void window_event(const gui::Event& e) { event(e); }
+#endif
         static void update_size_scale(GLFWwindow*);
         void set_last_framebuffer(Size2);
         void draw_debug_rectangle(Drawable* o);
