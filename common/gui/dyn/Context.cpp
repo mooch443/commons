@@ -9,6 +9,10 @@
 #include <file/DataLocation.h>
 #include <gui/ParseLayoutTypes.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/heap.h>
+#endif
+
 namespace cmn::gui::dyn {
 
 robin_hood::unordered_map<std::string, LocalSettingTypes::Factory, MultiStringHash, MultiStringEqual>& LocalSettingTypes::registry() {
@@ -1782,6 +1786,22 @@ void Context::init() const {
                     return "";
                 return trunc.substr(from, to);
             }),
+            VarFunc("PYTHON_SUPPORTED", [](const VarProps&) -> bool {
+#if !COMMONS_NO_PYTHON
+                return true;
+#else
+                return false;
+#endif
+            }),
+            VarFunc("MEMORY_USAGE", [](const VarProps&) -> std::optional<std::string> {
+#ifdef __EMSCRIPTEN__
+                return FileSize{emscripten_get_heap_size()}.toStr()
+                     + " / "
+                     + FileSize{emscripten_get_heap_max()}.toStr();
+#else
+                return std::nullopt;
+#endif
+            }),
             VarFunc("pad_string", [](const VarProps& props) -> std::string {
                 if(props.parameters.size() < 2) {
                     throw InvalidArgumentException("Invalid number of variables for at: ", props);
@@ -1844,7 +1864,7 @@ void Context::init() const {
                 auto v = GlobalSettings::read_value<NoType>(props.subs.front());
                 return sprite::display_property(v);
             }),
-            VarFunc("local", [this](const VarProps& props) -> const sprite::Map& {
+            VarFunc("local", [this](const VarProps&) -> const sprite::Map& {
                 /*if(props.subs.empty())
                     return "null";
                 const auto& key = props.subs.front();

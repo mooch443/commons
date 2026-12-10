@@ -999,12 +999,26 @@ void DrawStructure::clear_event_exception_handler(std::source_location source) {
                 set_dirty(NULL);
                 break;
             }
-            case MBUTTON:
+            case MBUTTON: {
+                /// < emscripten > 
+                /// this is to allow touch interactions within the web version
+                /// if we do not also add a mmove event before the click, it will just
+                /// put the click where the last mouse move was.
+                const Float2_t interface_scale = gui::interface_scale();
+                
+                Event hover(EventType::HOVER);
+                hover.hover.x = e.mbutton.x / scale().x * interface_scale;
+                hover.hover.y = e.mbutton.y / scale().y * interface_scale;
+                
+                (void)mouse_move(hover.hover.x, hover.hover.y);
+                /// < emscripten >
+                
                 if(e.mbutton.pressed)
                     d = mouse_down(e.mbutton.button == 0, e.mbutton.system);
                 else
                     d = mouse_up(e.mbutton.button == 0, e.mbutton.system);
                 break;
+            }
             case KEY:
                 if(e.key.pressed)
                     return key_down((Codes)e.key.code, e.key.shift);
