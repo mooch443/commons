@@ -1807,10 +1807,6 @@ endif()
                 -DCMAKE_DEBUG_POSTFIX=
                 ${OPENCV_EXTRA_FLAGS})
 
-    if(EMSCRIPTEN AND NOT COMMONS_NO_PYTHON)
-        list(APPEND OPENCV_CMAKE_ARGS -DBUILD_opencv_python_bindings_generator=ON
-            -DOPENCV_SKIP_PYTHON_LOADER=ON "-DPYTHON_DEFAULT_EXECUTABLE=${Python_EXECUTABLE}")
-    endif()
     if(WIN32)
         list(APPEND OPENCV_CMAKE_ARGS
             -DVIDEOIO_PLUGIN_LIST=ffmpeg
