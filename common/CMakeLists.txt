@@ -7,7 +7,12 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/CommonsSources.cmake)
 set(HDRS ${COMMONS_PUBLIC_HEADERS})
 set(SRCS ${COMMONS_CPP_SOURCES})
 if(EMSCRIPTEN)
-    list(APPEND SRCS misc/emscripten/WebContent.cpp)
+    FetchContent_Declare(wasm_browser_content
+        URL "https://github.com/mooch443/wasm-torch-runtime/releases/download/browser-content-v0.1.0/wasm-browser-content.tar.gz"
+        URL_HASH "SHA256=885c1c0c5966c9d856d8795dd79c46ea21b45cfad9c204ca0fc486c67e42212a")
+    FetchContent_MakeAvailable(wasm_browser_content)
+    include("${wasm_browser_content_SOURCE_DIR}/BrowserContent.cmake")
+    list(APPEND SRCS "${wasm_browser_content_SOURCE_DIR}/src/WebContent.cpp")
 endif()
 set(COMMONS_MODULE_FILES ${COMMONS_MODULE_INTERFACE_UNITS})
 
@@ -155,6 +160,9 @@ function(commons_configure_target target)
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../flat_hash_map>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../robin-hood-hashing/src/include>")
+    if(EMSCRIPTEN)
+        target_include_directories(${target} PRIVATE "${wasm_browser_content_SOURCE_DIR}/include")
+    endif()
 
     if(NOT COMMONS_ENABLE_MODULES)
         target_include_directories(${target} PUBLIC "$<INSTALL_INTERFACE:include/commons>")
@@ -349,14 +357,8 @@ endif()
 
 if(EMSCRIPTEN)
     function(commons_enable_web_content target)
-        set(web "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/misc/emscripten")
-        target_sources(${target} PRIVATE "${web}/content-syscalls.cpp")
-        target_link_options(${target} PRIVATE -sASYNCIFY -lidbfs.js -lproxyfs.js
-            "-Wl,--undefined=commons_download_begin" "SHELL:--pre-js \"${web}/web-content.js\"")
-        foreach(syscall openat stat64 lstat64 newfstatat faccessat rmdir unlinkat renameat mkdirat truncate64 chdir)
-            target_link_options(${target} PRIVATE "-Wl,--wrap=__syscall_${syscall}")
-        endforeach()
-        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${web}/web-content.js")
+        wasm_browser_content_enable(${target})
+        target_link_options(${target} PRIVATE "-Wl,--undefined=commons_download_begin")
     endfunction()
 endif()
 
