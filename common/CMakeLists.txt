@@ -7,9 +7,15 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/CommonsSources.cmake)
 set(HDRS ${COMMONS_PUBLIC_HEADERS})
 set(SRCS ${COMMONS_CPP_SOURCES})
 if(EMSCRIPTEN)
+    set(browser_content_lock "${CMAKE_CURRENT_LIST_DIR}/misc/emscripten/browser-content.lock")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${browser_content_lock}")
+    file(STRINGS "${browser_content_lock}" browser_content_release)
+    separate_arguments(browser_content_release UNIX_COMMAND "${browser_content_release}")
+    list(GET browser_content_release 0 browser_content_tag)
+    list(GET browser_content_release 1 browser_content_sha256)
     FetchContent_Declare(wasm_browser_content
-        URL "https://github.com/mooch443/wasm-torch-runtime/releases/download/browser-content-v0.1.0/wasm-browser-content.tar.gz"
-        URL_HASH "SHA256=885c1c0c5966c9d856d8795dd79c46ea21b45cfad9c204ca0fc486c67e42212a")
+        URL "https://github.com/mooch443/wasm-torch-runtime/releases/download/${browser_content_tag}/wasm-browser-content.tar.gz"
+        URL_HASH "SHA256=${browser_content_sha256}")
     FetchContent_MakeAvailable(wasm_browser_content)
     include("${wasm_browser_content_SOURCE_DIR}/BrowserContent.cmake")
     list(APPEND SRCS "${wasm_browser_content_SOURCE_DIR}/src/WebContent.cpp")
