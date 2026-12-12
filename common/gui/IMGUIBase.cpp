@@ -704,7 +704,7 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
         e.size.height = fh * base->dpi_scale();
 #endif
 
-        base->event(e);
+        base->window_event(e);
     }
 
     // Resize handlers may update the interface scale for the new dimensions.
@@ -942,7 +942,7 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
             e.key = detail::translate_glfw_key_event(
                 key, scancode, action, mods, name, base->_pressed_key_codes);
             
-            base->event(e);
+            base->window_event(e);
             base->_graph->set_dirty(NULL);
         });
         glfwSetCursorPosCallback(_platform->window_handle(), [](GLFWwindow* window, double xpos, double ypos) {
@@ -955,7 +955,7 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
             e.move.x = Float2_t(xpos * io.DisplayFramebufferScale.x) * base->_dpi_scale;
             e.move.y = Float2_t(ypos * io.DisplayFramebufferScale.y) * base->_dpi_scale;
             
-            base->event(e);
+            base->window_event(e);
             
             base->_graph->set_dirty(NULL);
             /**/
@@ -976,14 +976,17 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
             e.mbutton.y = Float2_t(ypos * io.DisplayFramebufferScale.y) * base->_dpi_scale;
             e.mbutton.button = GLFW_MOUSE_BUTTON_RIGHT == button ? 1 : 0;
             
-#ifdef __APPLE__
+#if defined(__EMSCRIPTEN__)
+            const int system_modifier = detail::uses_command_modifier()
+                ? GLFW_MOD_SUPER : GLFW_MOD_CONTROL;
+#elif defined(__APPLE__)
             constexpr int system_modifier = GLFW_MOD_SUPER;
 #else
             constexpr int system_modifier = GLFW_MOD_CONTROL;
 #endif
             e.mbutton.system = (mods & system_modifier) != 0;
 
-            base->event(e);
+            base->window_event(e);
             base->_graph->set_dirty(NULL);
         });
         glfwSetScrollCallback(_platform->window_handle(), [](GLFWwindow* window, double xoff, double yoff) {
@@ -992,7 +995,7 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
             e.scroll.dx = Float2_t(xoff);
             
             auto base = base_pointers.at(window);
-            base->event(e);
+            base->window_event(e);
             base->_graph->set_dirty(NULL);
         });
         glfwSetCharCallback(_platform->window_handle(), [](GLFWwindow* window, unsigned int c) {
@@ -1000,7 +1003,7 @@ void IMGUIBase::update_size_scale(GLFWwindow* window) {
             e.text.c = char(c);
             
             auto base = base_pointers.at(window);
-            base->event(e);
+            base->window_event(e);
             base->_graph->set_dirty(NULL);
         });
         glfwSetWindowSizeCallback(_platform->window_handle(), [](GLFWwindow* window, int width, int height)
@@ -1117,21 +1120,6 @@ void IMGUIBase::process_main_queue() {
                 emscripten_set_main_loop_timing(EM_TIMING_RAF, 1);
             });
 
-            auto self = ((IMGUIBase*)data);
-            auto width = canvas_get_width();
-            auto height = canvas_get_height();
-            if (width != self->_graph->width() || height != self->_graph->height()) {
-                Event event(WINDOW_RESIZED);
-
-                ::cmn::gui::set_window_size(self->_platform->window_handle(), Vec2( width, height ));
-                //glfwSetWindowSize(self->_platform->window_handle(), width, height );
-
-                event.size.width = width;
-                event.size.height = height;
-
-                self->_graph->event(event);
-            }
-
             auto status = ((IMGUIBase*)data)->update_loop();
             if (status == LoopStatus::END)
                 emscripten_cancel_main_loop();
@@ -1153,6 +1141,27 @@ void IMGUIBase::process_main_queue() {
     }
 
     LoopStatus IMGUIBase::update_loop() {
+#if defined(__EMSCRIPTEN__)
+        // A handler may suspend. Input received during that wait belongs to the next frame.
+        auto events = std::exchange(_browser_events, {});
+        for(const auto& e : events)
+            event(e);
+        if(not events.empty())
+            _graph->set_dirty(nullptr);
+
+        auto width = canvas_get_width();
+        auto height = canvas_get_height();
+        if (width != _graph->width() || height != _graph->height()) {
+            Event event(WINDOW_RESIZED);
+
+            ::cmn::gui::set_window_size(_platform->window_handle(), Vec2( width, height ));
+
+            event.size.width = width;
+            event.size.height = height;
+
+            _graph->event(event);
+        }
+#endif
         const auto update_started = std::chrono::steady_clock::now();
         {
             std::unique_lock<std::mutex> guard(_mutex);

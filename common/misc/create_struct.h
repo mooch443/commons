@@ -46,9 +46,7 @@ public:
         return *ptr;
     }
 #if defined(__EMSCRIPTEN__)
-    template<typename K = T>
-        requires std::is_trivially_copyable< K >::value
-    operator K() const {
+    operator T() const requires std::is_trivially_copyable_v<T> {
         if (!_lock.owns_lock())
             _lock.lock();
         return *ptr;

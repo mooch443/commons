@@ -6,6 +6,20 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/CommonsSources.cmake)
 
 set(HDRS ${COMMONS_PUBLIC_HEADERS})
 set(SRCS ${COMMONS_CPP_SOURCES})
+if(EMSCRIPTEN)
+    set(browser_content_lock "${CMAKE_CURRENT_LIST_DIR}/misc/emscripten/browser-content.lock")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${browser_content_lock}")
+    file(STRINGS "${browser_content_lock}" browser_content_release)
+    separate_arguments(browser_content_release UNIX_COMMAND "${browser_content_release}")
+    list(GET browser_content_release 0 browser_content_tag)
+    list(GET browser_content_release 1 browser_content_sha256)
+    FetchContent_Declare(wasm_browser_content
+        URL "https://github.com/mooch443/wasm-torch-runtime/releases/download/${browser_content_tag}/wasm-browser-content.tar.gz"
+        URL_HASH "SHA256=${browser_content_sha256}")
+    FetchContent_MakeAvailable(wasm_browser_content)
+    include("${wasm_browser_content_SOURCE_DIR}/BrowserContent.cmake")
+    list(APPEND SRCS "${wasm_browser_content_SOURCE_DIR}/src/WebContent.cpp")
+endif()
 set(COMMONS_MODULE_FILES ${COMMONS_MODULE_INTERFACE_UNITS})
 
 if(COMMONS_FOR_JS AND NOT WITH_FFMPEG)
@@ -152,6 +166,9 @@ function(commons_configure_target target)
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../flat_hash_map>"
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../robin-hood-hashing/src/include>")
+    if(EMSCRIPTEN)
+        target_include_directories(${target} PRIVATE "${wasm_browser_content_SOURCE_DIR}/include")
+    endif()
 
     if(NOT COMMONS_ENABLE_MODULES)
         target_include_directories(${target} PUBLIC "$<INSTALL_INTERFACE:include/commons>")
@@ -342,6 +359,13 @@ else()
     commons_link_layer_external_dependencies(commons_gui gui INTERFACE)
 
     set(COMMONS_ACTIVE_TARGETS commons)
+endif()
+
+if(EMSCRIPTEN)
+    function(commons_enable_web_content target)
+        wasm_browser_content_enable(${target})
+        target_link_options(${target} PRIVATE "-Wl,--undefined=commons_download_begin")
+    endfunction()
 endif()
 
 # Publish which target owns the precompiled header so consumer projects can

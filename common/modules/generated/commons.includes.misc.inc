@@ -33,6 +33,7 @@
 #include <misc/SpriteMap.h>
 #include <misc/SpriteProperty.h>
 #include <misc/TaskQueue.h>
+#include <misc/AsyncDownloads.h>
 #include <misc/ThreadManager.h>
 #include <misc/ThreadPool.h>
 #include <misc/ThreadedAnalysis.h>

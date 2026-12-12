@@ -1,4 +1,7 @@
 #include "VideoSource.h"
+#ifdef __EMSCRIPTEN__
+#include <misc/emscripten/WebContent.h>
+#endif
 #include "Video.h"
 #include <locale>
 #include <file/PathArray.h>
@@ -206,6 +209,16 @@ std::expected<std::vector<CVideo>, std::string> load_cache(const file::PathArray
         const auto joined = path.empty() || path.is_absolute() ? path : base / path;
         files.push_back(joined.lexically_normal().value_or(joined));
     }
+#ifdef __EMSCRIPTEN__
+    // Opening these paths can suspend for I/O and workspace files can replace a previous source.
+    if(std::ranges::any_of(files, [](const auto& path) { return WebContent::is_content_path(path.c_str()); })) {
+        try {
+            return _create_cache(files);
+        } catch(const std::exception& ex) {
+            return std::unexpected("Cannot create cache for "+ utils::ShortenText(source.toStr(), 1000)+": "+ ex.what());
+        }
+    }
+#endif
     std::unique_lock guard(mutex);
     auto it = storage.find(files);
     if(it == storage.end()) {

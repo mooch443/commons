@@ -119,7 +119,7 @@ option(COMMONS_DISPATCHER_REQUIRE_EXPLICIT_INSTANCE "Require explicit dispatcher
 option(COMMONS_SPLIT_SHARED_LIBS "Build commons as separate shared libraries per layer when shared internal libs are enabled." OFF)
 option(NO_PUT_TIME "Disables std::put_time usage" OFF)
 option(OPENCV_EXTRA_FLAGS "OpenCV extra CMake flags" "")
-option(COMMONS_NO_PYTHON "Disable Python support" OFF)
+option(COMMONS_NO_PYTHON "Disable Python support" ${EMSCRIPTEN})
 set(OPENCV_EXTRA_FLAGS "")
 
 if(MSVC AND NOT _commons_msvc_runtime_inherited)
@@ -238,7 +238,7 @@ endif()
 
 if(${CMAKE_SYSTEM_NAME} MATCHES "Emscripten") #-pthread 
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}  -O3 -s FETCH=1 -s ALLOW_MEMORY_GROWTH=1 -s WASM=1 -s FULL_ES3=1 -s USE_GLFW=3 -s LEGACY_GL_EMULATION=0 -s \"BINARYEN_METHOD='native-wasm'\" -s DISABLE_DEPRECATED_FIND_EVENT_TARGET_BEHAVIOR=1")
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -pthread -s PTHREAD_POOL_SIZE=4 -s GL_PREINITIALIZED_CONTEXT=1") # 
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -sASYNCIFY -sINITIAL_MEMORY=67108864 -pthread -s PTHREAD_POOL_SIZE=4 -s GL_PREINITIALIZED_CONTEXT=1")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -pthread")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -pthread")
     set(CMAKE_CONFIGURATION_TYPES "Release" FORCE)
@@ -598,8 +598,16 @@ endif()
 #    FINDING      P Y T H O N
 #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-#if(NOT COMMONS_NO_PYTHON)
-if (NOT ${CMAKE_SYSTEM_NAME} MATCHES "Emscripten")
+if(EMSCRIPTEN AND NOT COMMONS_NO_PYTHON)
+    # The interpreter runs generators on the build host. Only target headers and
+    # libpython may enter a Wasm compile or link command.
+    find_package(Python 3.11 EXACT COMPONENTS Development REQUIRED)
+    get_filename_component(python_libdir "${Python_LIBRARY}" DIRECTORY)
+    target_link_libraries(Python::Python INTERFACE "${python_libdir}/libmpdec.a" "${python_libdir}/libexpat.a" "${python_libdir}/libffi.a")
+    target_link_options(Python::Python INTERFACE -sUSE_BZIP2 -sUSE_ZLIB)
+    set(PYTHON_EXECUTABLE "${Python_EXECUTABLE}")
+    set(PYTHON_LIBRARY "${Python_LIBRARIES}")
+elseif(NOT COMMONS_NO_PYTHON)
     #if(CONDA_PREFIX AND NOT Python_ROOT_DIR)
         message(STATUS "Using conda prefix = ${CONDA_PREFIX} to find Python.")
         set(Python_ROOT_DIR "${CONDA_PREFIX}")
@@ -729,12 +737,18 @@ endif()
 
 set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH};${CMAKE_CURRENT_SOURCE_DIR}/src/commons/CMakeModules" )
 
+set(dialogs_git_tag 1b2bcc28b6cf78be514905f7932886e62303c347)
+set(dialogs_update_disconnected 1)
+if(EMSCRIPTEN)
+    set(dialogs_git_tag e381b1fa18696f7c12f36661340ca7531031a590)
+    set(dialogs_update_disconnected 0)
+endif()
 FetchContent_Declare(
     dialogs
     GIT_REPOSITORY https://github.com/mooch443/portable-file-dialogs.git
-    GIT_TAG 1b2bcc28b6cf78be514905f7932886e62303c347
+    GIT_TAG ${dialogs_git_tag}
     GIT_PROGRESS TRUE
-    UPDATE_DISCONNECTED 1
+    UPDATE_DISCONNECTED ${dialogs_update_disconnected}
 )
 
 FetchContent_MakeAvailable(dialogs)
@@ -1086,6 +1100,14 @@ if(WITH_FFMPEG)
     else()
         set(FFMPEG_INCLUDE_DIRS ${AVCODEC_INCLUDE_DIR} ${AVFORMAT_INCLUDE_DIR} ${AVUTIL_INCLUDE_DIR})
         set(FFMPEG_LIBRARIES ${AVCODEC_LIBRARY} ${AVFORMAT_LIBRARY} ${AVUTIL_LIBRARY} ${LIBSWSSCALE_LIBRARY})
+        if(EMSCRIPTEN)
+            find_library(SWRESAMPLE_LIBRARY swresample REQUIRED)
+            find_library(X264_LIBRARY x264 REQUIRED)
+            get_filename_component(codec_prefix "${FFMPEG_DIR}" DIRECTORY)
+            list(APPEND OPENCV_EXTRA_FLAGS "-DCMAKE_FIND_ROOT_PATH:PATH=${codec_prefix}")
+            set(FFMPEG_LIBRARIES ${AVFORMAT_LIBRARY} ${AVCODEC_LIBRARY} ${LIBSWSSCALE_LIBRARY}
+                ${SWRESAMPLE_LIBRARY} ${AVUTIL_LIBRARY} ${X264_LIBRARY})
+        endif()
         message(STATUS "Found ffmpeg: ${FFMPEG_LIBRARIES}")
         target_link_libraries(Commons::FFMPEG INTERFACE ${FFMPEG_LIBRARIES})
         include_directories(${FFMPEG_INCLUDE_DIRS})
@@ -1695,14 +1717,16 @@ if(COMMONS_BUILD_OPENCV)
 else()
     set(OPENCV_CXX_FLAGS "${OPENCV_CXX_FLAGS} -D'NS_FORMAT_ARGUMENT(A)=' -D_Nullable_result=_Nullable")
     set(OPENCV_C_FLAGS "${OPENCV_C_FLAGS} -D'NS_FORMAT_ARGUMENT(A)=' -D_Nullable_result=_Nullable")
-    execute_process(
-    COMMAND "${PYTHON_EXECUTABLE}" -c "if True:
+    if(NOT COMMONS_NO_PYTHON)
+        execute_process(
+            COMMAND "${PYTHON_EXECUTABLE}" -c "if True:
         from distutils import sysconfig as sc
         print(sc.get_python_lib(prefix='', plat_specific=True))"
             OUTPUT_VARIABLE PYTHON_SITE
             OUTPUT_STRIP_TRAILING_WHITESPACE)
-    file(TO_CMAKE_PATH "${Python_ROOT_DIR}/${PYTHON_SITE}" PYTHON_SITE)
-    message(STATUS "Python site-packages directory is ${PYTHON_SITE}")
+        file(TO_CMAKE_PATH "${Python_ROOT_DIR}/${PYTHON_SITE}" PYTHON_SITE)
+        message(STATUS "Python site-packages directory is ${PYTHON_SITE}")
+    endif()
     
     set(OPENCV_CMAKE_ARGS
             -DCMAKE_ASM_NASM_COMPILER:FILEPATH=${CMAKE_ASM_NASM_COMPILER}

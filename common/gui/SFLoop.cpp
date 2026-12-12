@@ -1,4 +1,11 @@
 #include "SFLoop.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+
+EM_JS(void, __asyncjs__wait_for_browser_frame, (), {
+    return Asyncify.handleAsync(() => new Promise(resolve => requestAnimationFrame(resolve)));
+});
+#endif
 #include <misc/GlobalSettings.h>
 #include <gui/DrawBase.h>
 #include <misc/SpriteMap.h>
@@ -19,6 +26,9 @@ namespace cmn::gui {
         gui::LoopStatus status = gui::LoopStatus::UPDATED;
         
         while (!_do_terminate && !_please_end) {
+#ifdef __EMSCRIPTEN__
+            __asyncjs__wait_for_browser_frame();
+#endif
             tf::show();
             
             if(custom_loop)
