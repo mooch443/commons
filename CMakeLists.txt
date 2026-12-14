@@ -602,7 +602,7 @@ if(EMSCRIPTEN AND NOT COMMONS_NO_PYTHON)
     # The interpreter runs generators on the build host. Only target headers and
     # libpython may enter a Wasm compile or link command.
     find_package(Python 3.11 EXACT COMPONENTS Development REQUIRED)
-    get_filename_component(python_libdir "${Python_LIBRARY}" DIRECTORY)
+    list(GET Python_LIBRARY_DIRS 0 python_libdir)
     target_link_libraries(Python::Python INTERFACE "${python_libdir}/libmpdec.a" "${python_libdir}/libexpat.a" "${python_libdir}/libffi.a")
     target_link_options(Python::Python INTERFACE -sUSE_BZIP2 -sUSE_ZLIB)
     set(PYTHON_EXECUTABLE "${Python_EXECUTABLE}")
