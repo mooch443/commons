@@ -504,12 +504,9 @@ void DynamicGUI::reload(DrawStructure& graph) {
     }
     
     if(not read_file_future.valid()) {
-#ifdef __EMSCRIPTEN__
-        // The first layout is consumed in this frame, before the browser can service a worker.
+        // The first layout is consumed immediately, so loading it on a worker
+        // would only add overhead and can deadlock in the browser.
         const auto policy = first_load ? std::launch::deferred : std::launch::async;
-#else
-        constexpr auto policy = std::launch::async;
-#endif
         read_file_future = std::async(policy,
              [this]() -> std::expected<std::tuple<DefaultSettings, glz::generic>, std::string>
              {

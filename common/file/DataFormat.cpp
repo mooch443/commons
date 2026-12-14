@@ -380,10 +380,9 @@ uint64_t DataFormat::read_data(uint64_t num_bytes, char *buffer) {
             throw U_EXCEPTION("File is over.");
         
         uint64_t ret = fread(buffer, sizeof(char), num_bytes, f.get());
+        _file_offset += ret;
         if(ret != num_bytes)
             throw U_EXCEPTION("Read an unexpected number of bytes (",ret," != ",num_bytes,") at position ",_file_offset," / ",_reading_file_size,".");
-        
-        _file_offset += ret;
         /*printf("Reading %ld bytes: ", num_bytes);
         for(int i=0; i<num_bytes; i++)
             printf("0x%X ", (uint)buffer[i] & 0xffU);
