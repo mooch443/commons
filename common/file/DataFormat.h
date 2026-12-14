@@ -223,9 +223,6 @@ namespace cmn {
         int fd;
         GETTER_PTR(char*, data);
 
-#if defined(__EMSCRIPTEN__)
-        std::vector<char> _data_container;
-#endif
         std::mutex _internal_modification;
         
         GETTER(uint64_t, reading_file_size);

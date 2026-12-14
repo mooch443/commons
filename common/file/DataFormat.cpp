@@ -247,19 +247,13 @@ void DataFormat::start_reading() {
         close();
 
 #if defined(__EMSCRIPTEN__)
-    _data_container = _filename.retrieve_data();
-    _data = _data_container.data();
-    _reading_file_size = _data_container.size();
-#else
-/*#if defined(WIN32)
+    f = _filename.fopen("rb");
+    if(not f)
+        throw U_EXCEPTION("Cannot open file ", _filename, ".");
+    _reading_file_size = _filename.file_size();
     _supports_fast = false;
     _mmapped = false;
-
-    f = _filename.fopen("rb");
-    if (!f)
-        throw U_EXCEPTION("Cannot open file ",_filename,".");
-#else*/
-
+#else
     if (!_filename.exists())
         throw U_EXCEPTION("Cannot find file ",_filename,".");
 
@@ -284,12 +278,11 @@ void DataFormat::start_reading() {
     if ((_data = (char*)mmap((caddr_t)0, (size_t)sbuf.st_size, PROT_READ, MAP_SHARED, fd, 0)) == (caddr_t)(-1))
         throw U_EXCEPTION("Cannot mmap file ",_filename,".");
 #endif
-#endif
     _supports_fast = true;
     _mmapped = true;
     // Give the kernel a default hint: assume mostly-random access until told otherwise
     hint_access_pattern(AccessPattern::Random);
-//#endif
+#endif
     _open_for_modifying = false;
     _open_for_writing = false;
     _file_offset = 0;
@@ -387,10 +380,9 @@ uint64_t DataFormat::read_data(uint64_t num_bytes, char *buffer) {
             throw U_EXCEPTION("File is over.");
         
         uint64_t ret = fread(buffer, sizeof(char), num_bytes, f.get());
+        _file_offset += ret;
         if(ret != num_bytes)
             throw U_EXCEPTION("Read an unexpected number of bytes (",ret," != ",num_bytes,") at position ",_file_offset," / ",_reading_file_size,".");
-        
-        _file_offset += ret;
         /*printf("Reading %ld bytes: ", num_bytes);
         for(int i=0; i<num_bytes; i++)
             printf("0x%X ", (uint)buffer[i] & 0xffU);
@@ -772,9 +764,6 @@ DataFormat::DataFormat(DataFormat&& other) noexcept
       _mmapped(other._mmapped),
       fd(other.fd),
       _data(other._data),
-#if defined(__EMSCRIPTEN__)
-      _data_container(std::move(other._data_container)),
-#endif
       _internal_modification(), // Mutexes cannot be moved, so we'll initialize a new one
       _reading_file_size(other._reading_file_size),
 #if defined(WIN32)

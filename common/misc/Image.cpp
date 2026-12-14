@@ -552,7 +552,17 @@ void Image::zero_initialize(uint rows, uint cols, uint dims) {
         if (tmp.empty()) {
             throw std::runtime_error("Failed to open image at path: " + path);
         }
-        load_image_to_format(color, tmp, output);
+        // imread returns BGR(A), while color frames from the video reader
+        // and the GUI texture use RGB(A).
+        if((color == ImageMode::RGB || color == ImageMode::RGBA)
+           && (tmp.channels() == 3 || tmp.channels() == 4)
+           && (output.channels() == 3 || output.channels() == 4))
+        {
+            if(tmp.cols != output.cols || tmp.rows != output.rows)
+                throw InvalidArgumentException("Input and output matrices must have the same dimensions.");
+            cv::cvtColor(tmp, output, cv::COLOR_BGR2RGB, output.channels());
+        } else
+            load_image_to_format(color, tmp, output);
     }
 
     template void load_image_to_format<cv::Mat>(ImageMode color, const std::string& path, cv::Mat& output);

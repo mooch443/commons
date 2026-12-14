@@ -138,6 +138,8 @@ Httpd::Response HttpClient::page(const std::string &url) {
         e.mbutton.button = 0;
         e.mbutton.pressed = true;
         e.mbutton.system = false;
+        e.mbutton.x = _gui.mouse_position().x * _gui.scale().x / gui::interface_scale();
+        e.mbutton.y = _gui.mouse_position().y * _gui.scale().y / gui::interface_scale();
         
         if(!_gui.event(e))
             _event_handler(e);
@@ -150,6 +152,8 @@ Httpd::Response HttpClient::page(const std::string &url) {
         e.mbutton.button = 0;
         e.mbutton.pressed = false;
         e.mbutton.system = false;
+        e.mbutton.x = _gui.mouse_position().x * _gui.scale().x / gui::interface_scale();
+        e.mbutton.y = _gui.mouse_position().y * _gui.scale().y / gui::interface_scale();
         
         if(!_gui.event(e))
             _event_handler(e);

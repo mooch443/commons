@@ -36,6 +36,7 @@ set(COMMONS_PUBLIC_HEADERS
     misc/SpriteMap.h
     misc/SpriteProperty.h
     misc/TaskQueue.h
+    misc/AsyncDownloads.h
     misc/ThreadManager.h
     misc/ThreadPool.h
     misc/ThreadedAnalysis.h
@@ -198,6 +199,7 @@ set(COMMONS_MISC_HEADERS
     misc/SpriteMap.h
     misc/SpriteProperty.h
     misc/TaskQueue.h
+    misc/AsyncDownloads.h
     misc/ThreadManager.h
     misc/ThreadPool.h
     misc/ThreadedAnalysis.h
@@ -368,6 +370,7 @@ set(COMMONS_CPP_SOURCES
     misc/bid.cpp
     misc/SpriteMap.cpp
     misc/SpriteProperty.cpp
+    misc/AsyncDownloads.cpp
     misc/ThreadManager.cpp
     misc/ThreadPool.cpp
     misc/Timer.cpp

@@ -20,13 +20,22 @@ namespace cmn::video {
 
 class File {
 public:
+    using Ptr = std::unique_ptr<File>;
+    using Weak = File*;//std::weak_ptr<File>;
+    
     enum Type {
         UNKNOWN,
         VIDEO,
         IMAGE
     };
     
-    static File *open(size_t index, const std::string& basename, const std::string& ext, bool no_check = false);
+protected:
+    static File::Ptr Make(auto && ...args) {
+        return std::unique_ptr<File>(new File{std::forward<decltype(args)>(args)...});
+    }
+    friend class cmn::VideoSource;
+public:
+    static File::Ptr open(size_t index, const std::string& basename, const std::string& ext, bool no_check = false);
     static std::string complete_name(const std::string& basename, const std::string& ext);
     
     File(size_t index, file::Path path, Frame_t length, Size2 size, uint32_t frame_rate, Type type, bool is_greyscale);
@@ -97,11 +106,11 @@ private:
     /**
      * (Video) files
      */
-    std::vector<video::File*> _files_in_seq;
+    std::vector<video::File::Ptr> _files_in_seq;
     
     GETTER(std::string, source);
     GETTER(file::Path, base);
-    video::File* _last_file = nullptr;
+    video::File::Weak _last_file{nullptr};
     cv::Size _size;
     Frame_t _length = 0_f;
     cv::Mat _average;
@@ -162,7 +171,7 @@ public:
     virtual std::string toStr() const;
     
     std::set<std::string_view> recovered_errors() const {
-        for(auto file : _files_in_seq) {
+        for(auto& file : _files_in_seq) {
             if(file && file->type() == video::File::Type::VIDEO) {
                 return file->recovered_errors();
             }

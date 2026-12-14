@@ -1,4 +1,7 @@
 #include "VideoSource.h"
+#ifdef __EMSCRIPTEN__
+#include <misc/emscripten/WebContent.h>
+#endif
 #include "Video.h"
 #include <locale>
 #include <file/PathArray.h>
@@ -206,6 +209,16 @@ std::expected<std::vector<CVideo>, std::string> load_cache(const file::PathArray
         const auto joined = path.empty() || path.is_absolute() ? path : base / path;
         files.push_back(joined.lexically_normal().value_or(joined));
     }
+#ifdef __EMSCRIPTEN__
+    // Opening these paths can suspend for I/O and workspace files can replace a previous source.
+    if(std::ranges::any_of(files, [](const auto& path) { return WebContent::is_content_path(path.c_str()); })) {
+        try {
+            return _create_cache(files);
+        } catch(const std::exception& ex) {
+            return std::unexpected("Cannot create cache for "+ utils::ShortenText(source.toStr(), 1000)+": "+ ex.what());
+        }
+    }
+#endif
     std::unique_lock guard(mutex);
     auto it = storage.find(files);
     if(it == storage.end()) {
@@ -228,13 +241,13 @@ std::string video::File::complete_name(const std::string &basename, const std::s
     return basename + "." + ext;
 }
 
-video::File * video::File::open(size_t index, const std::string& basename, const std::string& ext, bool no_check) {
+video::File::Ptr video::File::open(size_t index, const std::string& basename, const std::string& ext, bool no_check) {
     if(no_check) {
-        return new File(index, basename, ext);
+        return File::Ptr(new File(index, basename, ext));
     }
     
     if (file::Path(complete_name(basename, ext)).exists()) {
-        return new File(index, basename, ext);
+        return File::Ptr(new File(index, basename, ext));
     } //else {
         //throw U_EXCEPTION("Cannot open file '",basename,".",ext,"'.");
     //}
@@ -575,11 +588,7 @@ video::File::~File() {
     }
 }
 
-VideoSource::~VideoSource() {
-    for (auto info : _files_in_seq) {
-        delete info;
-    }
-}
+VideoSource::~VideoSource() {}
 
 std::string VideoSource::toStr() const {
     return "VideoSource<'" + utils::ShortenText(_source, 1000) + "' " + Meta::toStr(length()) + " frames>";
@@ -588,7 +597,6 @@ std::string VideoSource::toStr() const {
 VideoSource::VideoSource(VideoSource&& other)
     :   _source(other._source),
         _base(other._base),
-        _last_file(nullptr),
         _size(other._size),
         _length(other._length),
         _average(std::move(other._average)),
@@ -597,12 +605,11 @@ VideoSource::VideoSource(VideoSource&& other)
         _framerate(other._framerate),
         _colors(other._colors)
 {
-    for(auto& f : other._files_in_seq) {
-        _files_in_seq.push_back(new video::File(std::move(*f)));
-        if(other._last_file == f)
-            _last_file = _files_in_seq.back();
-    }
+    _files_in_seq = std::move(other._files_in_seq);
+    _last_file = std::move(other._last_file);
     
+    other._files_in_seq.clear();
+    other._last_file = {};
 }
 
 std::expected<std::vector<video_cache::CVideo>, std::string> VideoSource::TestVideoSource(const file::PathArray& path) noexcept {
@@ -636,7 +643,7 @@ VideoSource::VideoSource(const file::PathArray& source)
     size_t index = 0;
     _is_greyscale = false;
     for(auto &c : *cache) {
-        auto file = new video::File(index++, c.path, c.N_frames, c.resolution, c.frame_rate, c.type, c.is_greyscale);
+        auto file = video::File::Make(index++, c.path, c.N_frames, c.resolution, c.frame_rate, c.type, c.is_greyscale);
         if(c.is_greyscale)
             _is_greyscale = true;
         
@@ -646,7 +653,7 @@ VideoSource::VideoSource(const file::PathArray& source)
             }
         }
         
-        _files_in_seq.emplace_back(file);
+        _files_in_seq.push_back(std::move(file));
         _length += c.N_frames;
     }
     
@@ -662,7 +669,7 @@ VideoSource::VideoSource(const file::PathArray& source)
             FormatWarning("No frame rate can be set automatically for a sequence of images. Defaulting to ", framerate(),".");
     }
     
-    for(auto f : _files_in_seq) {
+    for(auto& f : _files_in_seq) {
         if(f->resolution() != _size)
             throw U_EXCEPTION(f->filename(), " has a different resolution ", f->resolution(), " than the first, which is ", _size,". Not supporting heterogenous resolutions in VideoSources.");
     }
@@ -673,7 +680,7 @@ void VideoSource::open(const std::string& prefix, const std::string& suffix, con
     if (   seq_start == VIDEO_SEQUENCE_INVALID_VALUE
         || seq_end   == VIDEO_SEQUENCE_INVALID_VALUE)
     {
-        video::File *f = video::File::open(0, prefix + suffix, extension);
+        auto f = video::File::open(0, prefix + suffix, extension);
 
         if(f && f->type() != video::File::VIDEO) {
             if(not READ_SETTING_WITH_DEFAULT(quiet, false))
@@ -681,8 +688,8 @@ void VideoSource::open(const std::string& prefix, const std::string& suffix, con
         }
 
         if(f) {
-            _files_in_seq.push_back(f);
             _length += f->length();
+            _files_in_seq.push_back(std::move(f));
         } else {
             throw U_EXCEPTION("Input source ",prefix+suffix+(suffix.empty() ? "" : "")," not found.","");
         }
@@ -700,14 +707,13 @@ void VideoSource::open(const std::string& prefix, const std::string& suffix, con
             
             try {
                 ss << prefix << std::setfill('0') << std::setw(padding) << i << suffix;
-                video::File *file = video::File::open(sign_cast<size_t>(i - seq_start), ss.str(), extension);
+                auto file = video::File::open(sign_cast<size_t>(i - seq_start), ss.str(), extension);
                 if(!file) {
                     break;
                 }
                 
-                _files_in_seq.push_back(file);
-                
                 _length += file->length();
+                _files_in_seq.push_back(std::move(file));
                 
                 i++;
                 
@@ -737,12 +743,12 @@ void VideoSource::open(const std::string& prefix, const std::string& suffix, con
             std::stringstream ss;
             ss << prefix << std::setfill('0') << std::setw(padding) << i << suffix;
             
-            video::File *f = video::File::open(i-seq_start, ss.str(), extension, i != seq_start);
+            auto f = video::File::open(i-seq_start, ss.str(), extension, i != seq_start);
             if(!f)
                 throw U_EXCEPTION("Cannot find file ", ss.str() + "." + extension, " in sequence ", seq_start,"-", seq_end, ".");
-            _files_in_seq.push_back(f);
             
             _length += f->length();
+            _files_in_seq.push_back(std::move(f));
             
             if(type() != video::File::Type::IMAGE && i % 50 == 0)
                 Print(i, "/", seq_end);
@@ -773,7 +779,7 @@ void VideoSource::open(const std::string& prefix, const std::string& suffix, con
             
         } else {
             // fallback to less elegant method, try to find out what happened
-            auto first = _files_in_seq.front();
+            auto& first = _files_in_seq.front();
             Image image;
             first->frame(_colors, 0_f, image);
             if(image.cols != sign_cast<uint>(_size.width)
@@ -782,7 +788,7 @@ void VideoSource::open(const std::string& prefix, const std::string& suffix, con
                 FormatWarning("VideoSource ", prefix + (suffix.empty() ? "" : "%d") + suffix," reports resolution ", _size.width, "x", _size.height, " in metadata, but is actually ", image.cols, "x", image.rows, ". Going with the actual video dimensions for now.");
                 _size = cv::Size(image.cols, image.rows);
             }
-            _last_file = first;
+            _last_file = first.get();
         }
     }
     
@@ -815,11 +821,11 @@ void VideoSource::frame(Frame_t globalIndex, gpuMat& output, cmn::source_locatio
     }
     
     if (type() == video::File::Type::IMAGE) {
-        auto f = _files_in_seq.at(globalIndex.get());
-        if (_last_file && _last_file != f)
+        auto& f = _files_in_seq.at(globalIndex.get());
+        if (_last_file && _last_file != f.get())
             _last_file->close();
 
-        _last_file = f;
+        _last_file = f.get();
         f->frame(_colors, 0_f, output, false);
 
         if (output.empty())
@@ -831,13 +837,13 @@ void VideoSource::frame(Frame_t globalIndex, gpuMat& output, cmn::source_locatio
     else {
         Frame_t index = 0_f;
 
-        for (auto f : _files_in_seq) {
+        for (auto& f : _files_in_seq) {
             if (index + f->length() > globalIndex) {
-                if (_last_file && _last_file != f) {
+                if (_last_file && _last_file != f.get()) {
                     _last_file->close();
                 }
 
-                _last_file = f;
+                _last_file = f.get();
 
                 /*if (not output.empty()
                     && output.channels() != _buffer.dims)
@@ -875,24 +881,24 @@ bool VideoSource::frame(Frame_t globalIndex, cv::Mat& output, cmn::source_locati
     }
     
     if (type() == video::File::Type::IMAGE) {
-        auto f = _files_in_seq.at(globalIndex.get());
-        if (_last_file && _last_file != f)
+        auto& f = _files_in_seq.at(globalIndex.get());
+        if (_last_file && _last_file != f.get())
             _last_file->close();
 
-        _last_file = f;
+        _last_file = f.get();
         return f->frame(_colors, 0_f, output);
 
     }
     else {
         Frame_t index = 0_f;
 
-        for (auto f : _files_in_seq) {
+        for (auto& f : _files_in_seq) {
             if (index + f->length() > globalIndex) {
-                if (_last_file && _last_file != f) {
+                if (_last_file && _last_file != f.get()) {
                     _last_file->close();
                 }
 
-                _last_file = f;
+                _last_file = f.get();
                 return f->frame(_colors, globalIndex - index, output);
             }
 
@@ -917,23 +923,23 @@ bool VideoSource::frame(Frame_t globalIndex, Image& output, cmn::source_location
     }
     
     if(type() == video::File::Type::IMAGE) {
-        auto f = _files_in_seq.at(globalIndex.get());
-        if(_last_file && _last_file != f)
+        auto& f = _files_in_seq.at(globalIndex.get());
+        if(_last_file && _last_file != f.get())
             _last_file->close();
         
-        _last_file = f;
+        _last_file = f.get();
         return f->frame(_colors, 0_f, output);
         
     } else {
         Frame_t index = 0_f;
         
-        for (auto f : _files_in_seq) {
+        for (auto& f : _files_in_seq) {
             if (index + f->length() > globalIndex) {
-                if (_last_file && _last_file != f) {
+                if (_last_file && _last_file != f.get()) {
                     _last_file->close();
                 }
                 
-                _last_file = f;
+                _last_file = f.get();
                 return f->frame(_colors, globalIndex - index, output);
             }
             
@@ -950,7 +956,7 @@ timestamp_t VideoSource::timestamp(Frame_t globalIndex, cmn::source_location loc
     
     Frame_t index = 0_f;
     
-    for (auto f : _files_in_seq) {
+    for (auto& f : _files_in_seq) {
         if (index + f->length() > globalIndex) {
             return f->timestamp(globalIndex - index);
         }
@@ -1095,11 +1101,11 @@ void VideoSource::generate_average(cv::Mat &av, uint64_t, std::function<bool(flo
     
     // now map global_frame indices to file indexes precisely
     file_indexes.clear();
-    for (auto file : _files_in_seq) {
+    for (auto& file : _files_in_seq) {
         // Find the lower bound in the vector for the current file's starting global index.
         auto lb = std::lower_bound(global_sample_indices.begin(), global_sample_indices.end(), index);
         for (auto it = lb; it != global_sample_indices.end() && *it < index + file->length(); ++it) {
-            file_indexes[file].insert(*it - index);
+            file_indexes[file.get()].insert(*it - index);
         }
         index += file->length();
     }
