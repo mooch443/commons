@@ -34,6 +34,58 @@ bool has_windows_drive_prefix(std::string_view path) noexcept {
         && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'));
 }
 
+#if defined(__APPLE__) || defined(__linux__) || defined(__EMSCRIPTEN__)
+bool is_same_drive(const fs::path& target, const fs::path& base)
+{
+    static constexpr auto root_cases = std::to_array<std::string_view>({
+#if defined(__APPLE__)
+        "/",
+        "Volumes"
+#elif defined(__linux__)
+        "/",
+        "mnt"
+#else
+        "/"
+#endif
+    });
+    
+    auto t = target.lexically_normal();
+    auto b = base.lexically_normal();
+    
+    auto it = t.begin();
+    auto bit = b.begin();
+    
+    if(it != t.end()
+       && bit != b.end()
+       && contains(root_cases, *it))
+    {
+        if(*it != *bit) {
+            return false;
+        }
+        
+        ++it;
+        ++bit;
+        
+        if(bit != b.end()
+           && it != t.end())
+        {
+            if(*it != *bit) {
+                return false;
+            } else if(contains(root_cases, *it)) {
+                ++it;
+                ++bit;
+                
+                if(it == t.end() || bit == b.end())
+                    return it == t.end() && bit == b.end();
+
+                return *it == *bit;
+            }
+        }
+    }
+    return true;
+}
+#endif
+
 #if defined(_WIN32)
 std::optional<std::wstring> windows_wide_path(std::string_view path) {
     if(path.empty())
@@ -93,10 +145,7 @@ fs::path checked_lexically_relative(const fs::path& path, const fs::path& base) 
     if(not relative.empty()
        && Path((base / relative).lexically_normal()) == Path(path.lexically_normal()))
     {
-        if(not utils::endsWith(relative.string(), path.string()))
-            return relative;
-        else
-            return {};
+        return relative;
     }
     return {};
 }
@@ -379,15 +428,17 @@ std::optional<Path> Path::lexically_relative(const Path &other) const {
         return std::nullopt;
 
     try {
+#if defined(__APPLE__) || defined(__linux__) || defined(__EMSCRIPTEN__)
+        if(not is_same_drive(fs::path(other), fs::path(*this))) {
+            return std::nullopt;
+        }
+#endif
         const auto p = OS_SEP == '\\'
             ? detail::windows_lexically_relative(*this, other)
             : checked_lexically_relative(fs::path(*this), fs::path(other));
         if(p.empty())
             return std::nullopt;
-        if(not utils::endsWith(p.string(), str()))
-            return Path(p);
-        else
-            return std::nullopt;
+        return Path(p);
         
     } catch(const std::system_error&) {
         return std::nullopt;
