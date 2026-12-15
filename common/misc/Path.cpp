@@ -608,13 +608,13 @@ std::vector<std::string> Path::split() const {
         if(not wide || not GetFileAttributesExW(wide->c_str(), GetFileExInfoStandard, &fInfo)
            || (fInfo.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         {
-            throw U_EXCEPTION("Cannot stat file ", *this, ".");
+            throw U_EXCEPTION("Cannot stat file ", *this, ". It does not exist, it is a folder, or we do not have access rights.");
         }
         return (static_cast<ULONGLONG>(fInfo.nFileSizeHigh) << sizeof(fInfo.nFileSizeLow) * 8) | fInfo.nFileSizeLow;
 #else
         struct stat sbuf;
         if (stat(c_str(), &sbuf) == -1)
-            throw U_EXCEPTION("Cannot stat file ",str(),".");
+            throw U_EXCEPTION("Cannot stat file ",str(),". It does not exist or we do not have access rights.");
         return narrow_cast<uint64_t>(sbuf.st_size);
 #endif
     }

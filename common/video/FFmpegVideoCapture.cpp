@@ -3,6 +3,10 @@
 #include <misc/Timer.h>
 #include <file/ask_for_permission.h>
 #include <misc/GlobalSettings.h>
+#if defined(__EMSCRIPTEN__) && __has_include(<wasm-video-codecs/webcodecs.h>)
+#include <wasm-video-codecs/webcodecs.h>
+#define CMN_WITH_WEBCODECS 1
+#endif
 
 //#undef NDEBUG
 //#define DEBUG_FFMPEG_PACKETS
@@ -529,9 +533,20 @@ bool FfmpegVideoCapture::seek_frame(uint32_t frameIndex) {
     int64_t received_frame = -1;
 
     // Determine if we should seek or decode sequentially
-    if (current_frame < static_cast<int64_t>(frameIndex)
-        && abs(static_cast<int64_t>(frameIndex) - current_frame) <= keyframe_interval)
-    {
+    bool sequential = current_frame < static_cast<int64_t>(frameIndex)
+        && abs(static_cast<int64_t>(frameIndex) - current_frame) <= keyframe_interval;
+#ifdef CMN_WITH_WEBCODECS
+    const auto decoded = wasm_video_codecs::read(web_decoder, formatContext, videoStreamIndex,
+                                                pkt, frame, frame_rate, frameIndex, sequential);
+    if(decoded == wasm_video_codecs::Result::Frame) {
+        current_frame = frameIndex;
+        last_seq_received_frame = current_frame;
+        return true;
+    }
+    if(decoded == wasm_video_codecs::Result::Reseek)
+        sequential = false;
+#endif
+    if (sequential) {
         received_frame = current_frame;
 
 #ifdef DEBUG_FFMPEG_FRAMES
@@ -859,6 +874,10 @@ FfmpegVideoCapture::~FfmpegVideoCapture() {
 }
 
 void FfmpegVideoCapture::close() {
+#ifdef CMN_WITH_WEBCODECS
+    wasm_video_codecs::close(web_decoder);
+    current_frame = -1;
+#endif
     _capture = nullptr;
 
     if (pkt) {

@@ -1015,7 +1015,7 @@ void VideoSource::generate_average(cv::Mat &av, uint64_t, std::function<bool(flo
     
     auto method = GlobalSettings::read_value_with_default("averaging_method", averaging_method_t::mean);
     //bool use_mean = GlobalSettings::has("averaging_method") && utils::lowercase(READ_SETTING(averaging_method, std::string)) != "max";
-    Print("Use averaging method: '", method.name(),"'");
+    Print("Use averaging method: ", fmt::cyan(method.name()));
     
     auto [start, end] = [this]() -> std::tuple<Frame_t, Frame_t>{
         if(auto video_conversion_range = GlobalSettings::read_value<Range<long_t>>("video_conversion_range");

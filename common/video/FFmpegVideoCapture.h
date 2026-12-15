@@ -56,6 +56,9 @@ private:
     AVCodecContext* codecContext = nullptr;
     AVFrame* frame = nullptr;
     AVPacket* pkt = nullptr;
+#ifdef __EMSCRIPTEN__
+    unsigned web_decoder = 0;
+#endif
     
     AVPixelFormat swsFormat = AVPixelFormat::AV_PIX_FMT_NONE;
     AVPixelFormat swsInputFormat = AVPixelFormat::AV_PIX_FMT_RGBA;
