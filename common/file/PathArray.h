@@ -7,6 +7,18 @@
 
 namespace cmn::file {
 
+template <typename FS = RealFilesystem>
+class _PathArray;
+
+// Alias for production code
+using PathArray = _PathArray<>;
+
+std::optional<file::Path> find_parent(const file::PathArray& pathArray);
+
+#ifdef USE_STD_FILESYSTEM
+[[nodiscard]] std::optional<file::PathArray> lexically_relative(const file::PathArray&, const file::Path& base, uint8_t max_levels = 0);
+#endif
+
 /**
  * @class PathArray
  * @brief Handles an array of file paths.
@@ -14,7 +26,7 @@ namespace cmn::file {
  * This class manages an array of file::Path objects. It can initialize the array
  * from a std::string or a file::Path object, and can handle path patterns and placeholders.
  */
-template <typename FS = RealFilesystem>
+template <typename FS>
 class _PathArray {
 public:
     struct DeferredFileCheck {
@@ -202,6 +214,21 @@ public:
             return *this;
         
         return resolved_at(base);
+    }
+    
+    [[nodiscard]] std::optional<std::tuple<Path, _PathArray>> filenames(std::optional<file::Path> parent = std::nullopt) const {
+        if(not parent)
+            parent = file::find_parent(*this);
+        if(not parent)
+            return std::nullopt;
+
+        if(parent->empty())
+            return std::make_tuple(*parent, *this);
+
+        auto relative = file::lexically_relative(*this, *parent);
+        if(not relative)
+            return std::nullopt;
+        return std::make_tuple(*parent, *relative);
     }
 
 public:
@@ -583,10 +610,6 @@ public:
     }
 };
 
-
-// Alias for production code
-using PathArray = _PathArray<>;
-
 namespace detail {
     [[nodiscard]] inline constexpr bool is_ascii_alnum(char c) noexcept
     {
@@ -687,11 +710,6 @@ template<cmn::StringLike Str>
 }
 
 std::string find_basename(const file::PathArray& pathArray);
-std::optional<file::Path> find_parent(const file::PathArray& pathArray);
-
-#ifdef USE_STD_FILESYSTEM
-[[nodiscard]] std::optional<file::PathArray> lexically_relative(const file::PathArray&, const file::Path& base, uint8_t max_levels = 0);
-#endif
 
 /// Builds a comparison key from a filename, independent of its directory,
 /// punctuation, case, and file encoding suffix.

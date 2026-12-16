@@ -67,8 +67,10 @@ std::vector<std::string> filename_prefix_candidates(std::string_view filename) {
 }
     
 std::optional<file::Path> find_parent(const file::PathArray& pathArray) {
-    if(pathArray.needs_resolving())
-        return find_parent(pathArray.resolved_at());
+    if(auto expression = pathArray.expression()) {
+        return file::Path(*expression).remove_filename();
+    }
+    
     auto& paths = pathArray.get_paths();
     
     if (paths.empty())
