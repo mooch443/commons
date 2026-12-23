@@ -312,11 +312,6 @@ using ::cmn::gui::attr::Dispatcher;
 using ::cmn::gui::attr::install_dispatcher_instance;
 }
 
-export namespace cmn::gui::detail {
-// gui/Event.h
-using ::cmn::gui::detail::uses_command_modifier;
-}
-
 export namespace cmn::gui::dyn {
 // gui/DynamicGUI.h
 using ::cmn::gui::dyn::Action;

@@ -6,7 +6,8 @@ namespace cmn {
 
 enum class ImageResizeMode {
     stretch,
-    letterbox
+    letterbox,
+    fit_long_edge
 };
 
 struct ImageResizeGeometry {
@@ -49,9 +50,10 @@ inline ImageResizeGeometry resize_image_into(
 
     dst.setTo(background);
 
-    const double gain = std::min(
-        static_cast<double>(target_size.width) / static_cast<double>(src.cols),
-        static_cast<double>(target_size.height) / static_cast<double>(src.rows));
+    // A block-padded canvas already accounts for rounding the short edge.
+    const double gain = mode == ImageResizeMode::fit_long_edge
+        ? double(std::max(target_size.width, target_size.height)) / std::max(src.cols, src.rows)
+        : std::min(double(target_size.width) / src.cols, double(target_size.height) / src.rows);
     const int resized_width = std::max(1, static_cast<int>(std::round(static_cast<double>(src.cols) * gain)));
     const int resized_height = std::max(1, static_cast<int>(std::round(static_cast<double>(src.rows) * gain)));
     const int pad_x = std::max(0_F, (target_size.width - resized_width) / 2_F);
