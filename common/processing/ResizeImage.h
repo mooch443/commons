@@ -20,7 +20,7 @@ inline ImageResizeGeometry resize_image_into(
     Size2 target_size,
     cv::Mat& dst,
     ImageResizeMode mode,
-    uchar background = 114)
+    const cv::Scalar& background)
 {
     if(target_size.width <= 0 || target_size.height <= 0) {
         throw U_EXCEPTION("Invalid resize target size ", target_size, ".");
@@ -47,7 +47,7 @@ inline ImageResizeGeometry resize_image_into(
         };
     }
 
-    dst.setTo(cv::Scalar::all(background));
+    dst.setTo(background);
 
     const double gain = std::min(
         static_cast<double>(target_size.width) / static_cast<double>(src.cols),
@@ -72,6 +72,13 @@ inline ImageResizeGeometry resize_image_into(
             static_cast<float>(src.rows) / static_cast<float>(resized_height)),
         .content_size = Size2(resized_width, resized_height)
     };
+}
+
+inline ImageResizeGeometry resize_image_into(
+    const cv::Mat& src, Size2 target_size, cv::Mat& dst,
+    ImageResizeMode mode, uchar background = 114)
+{
+    return resize_image_into(src, target_size, dst, mode, cv::Scalar::all(background));
 }
 
 } // namespace cmn
