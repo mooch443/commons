@@ -18,10 +18,17 @@ CommandLine& CommandLine::instance() {
     return cmd;
 }
 
+static std::atomic<const file::Path*> launch_dir_source{nullptr};
+
+void CommandLine::set_launch_dir_source(const file::Path* source) {
+    launch_dir_source.store(source);
+}
+
 file::Path file::from_launch_dir(const Path& path) {
     if(path.is_absolute())
         return path;
-    const auto& launch = CommandLine::instance().launch_dir();
+    const auto source = launch_dir_source.load();
+    const auto& launch = source ? *source : CommandLine::instance().launch_dir();
     const auto& base = launch.empty() ? cwd() : launch;
     return path.empty() ? base : base / path;
 }

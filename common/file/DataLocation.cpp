@@ -1,4 +1,5 @@
 #include "DataLocation.h"
+#include <misc/CommandLine.h>
 #include <misc/GlobalSettings.h>
 
 namespace cmn::file {
@@ -17,12 +18,14 @@ void DataLocation::set_instance(DataLocation* ptr) {
 		delete _instance;
 	}*/
     if (_instance != ptr) {
+        CommandLine::set_launch_dir_source(ptr ? &ptr->launch_dir : nullptr);
         _instance = ptr;
     }
 }
 
 DataLocation& DataLocation::create() {
-    static DataLocation _owned_instance{};
+    // Keep a live reference because the host can initialize CommandLine after sharing DataLocation.
+    static DataLocation _owned_instance{CommandLine::instance().launch_dir()};
     set_instance(&_owned_instance);
     return _owned_instance;
 }

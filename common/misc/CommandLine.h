@@ -41,6 +41,8 @@ namespace cmn {
         static void use_utf8_process_arguments(int& argc, char**& argv);
         static void init(int argc, char** argv, bool no_autoload_settings = false, const std::map<std::string, std::string>& deprecated = {});
         static CommandLine& instance();
+        //! DLLs with statically linked Commons follow the host's process-lifetime launch directory.
+        static void set_launch_dir_source(const file::Path*);
         
         //! Changes the current directory to the directory of the executable
         void cd_home();

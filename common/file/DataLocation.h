@@ -44,7 +44,8 @@ public:
     static DataLocation* instance_if_set() noexcept;
     static void set_instance(DataLocation* instance);
 private:
-    DataLocation() {}
+    explicit DataLocation(const Path& launch) : launch_dir(launch) {}
+    const Path& launch_dir;
 };
 
 }
